@@ -1,6 +1,6 @@
 import { createAudit } from './audit.js?v=6';
-import { createViewer } from './viewer.min.js?v=11';
-import { createBase } from './base.js?v=11';
+import { createViewer } from './viewer.min.js?v=13';
+import { createBase } from './base.js?v=13';
 
 const $ = (q) => document.querySelector(q);
 const all = (q) => Array.from(document.querySelectorAll(q));

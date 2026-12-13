@@ -3,6 +3,7 @@
 import json
 import re
 from pathlib import Path
+from typing import BinaryIO
 
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -64,7 +65,7 @@ def english(text: str) -> str:
     return translated
 
 
-def save_input(file, output: Path):
+def save_input(file, output: Path | BinaryIO):
     try:
         with Image.open(file, formats=("PNG", "JPEG", "WEBP")) as img:
             if min(img.size) < 32 or img.width * img.height > 24_000_000:
@@ -77,8 +78,8 @@ def save_input(file, output: Path):
 
 
 def cutout(
-    source: Path,
-    output: Path,
+    source: Path | BinaryIO,
+    output: Path | BinaryIO,
     *,
     mask_path: Path | None = None,
     custom_mask: Path | None = None,
@@ -126,5 +127,5 @@ def cutout(
     frame = Image.new("RGBA", (side, side))
     frame.paste(obj, ((side - obj.width) // 2, (side - obj.height) // 2))
     frame.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
-    frame.save(output)
+    frame.save(output, format="PNG")
     return method

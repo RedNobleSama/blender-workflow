@@ -61,6 +61,7 @@ MATTE = """
 import hashlib
 import shutil
 import zipfile
+from typing import BinaryIO
 
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError

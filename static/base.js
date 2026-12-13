@@ -1,4 +1,4 @@
-import { paintSection } from './viewer.min.js?v=11';
+import { paintSection } from './viewer.min.js?v=13';
 
 const $ = (q) => document.querySelector(q);
 const panel = $('#basePanel'),

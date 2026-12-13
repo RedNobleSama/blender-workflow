@@ -14,7 +14,7 @@ from threading import BoundedSemaphore, RLock
 from flask import Flask, abort, jsonify, render_template, request, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException
 
-from . import archives, audit, colab, finish, geometry, library, printing, recovery
+from . import archives, audit, colab, finish, geometry, library, prepare, printing, recovery
 from .workflow import BLENDER, ID_RE, ROOT, RUNS, Job, Options, installed, read_job
 
 
@@ -32,6 +32,7 @@ def create_app(runs: Path = RUNS):
     annotation_lock = RLock()
     audit_slot = BoundedSemaphore(1)
     backup_slot = BoundedSemaphore(1)
+    reference_slot = BoundedSemaphore(1)
     token = secrets.token_urlsafe(24)
 
     @app.before_request
@@ -374,6 +375,39 @@ def create_app(runs: Path = RUNS):
                 return jsonify(geometry.analyze(geometry.read_glb(path), preview=True))
         except ValueError as exc:
             abort(400, str(exc))
+
+    @app.post("/api/reference/cutout")
+    def outline_reference():
+        """Return a temporary view for local comparison. No job or cloud submission."""
+        request.max_content_length = 19 * 1024**2
+        if (
+            request.args
+            or request.form
+            or set(request.files) != {"image"}
+            or len(request.files.getlist("image")) != 1
+        ):
+            abort(400, "请选择一张用于校对的参考图。")
+        source = request.files["image"].stream
+        if source.seek(0, 2) > 18 * 1024**2:
+            abort(413)
+        if not reference_slot.acquire(blocking=False):
+            abort(429, "本机正在处理另一张校对图，请稍后再试。")
+        try:
+            source.seek(0)
+            original, cut = BytesIO(), BytesIO()
+            prepare.save_input(source, original)
+            original.seek(0)
+            method = prepare.cutout(original, cut)
+            cut.seek(0)
+            response = send_file(cut, mimetype="image/png")
+            response.headers["X-Forma-Mask"] = method
+            return response
+        except ValueError as exc:
+            abort(400, str(exc))
+        except (RuntimeError, OSError):
+            abort(400, "本机无法自动抠图，请使用带透明背景的 PNG 图片。")
+        finally:
+            reference_slot.release()
 
     @app.post("/api/jobs/<key>/base")
     def preview_base(key):

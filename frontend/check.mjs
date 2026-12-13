@@ -30,6 +30,7 @@ try {
     if (
       u.origin === origin &&
       (req.method() === 'GET' ||
+        u.pathname === '/api/reference/cutout' ||
         u.pathname === '/api/jobs/' + large + '/annotation' ||
         u.pathname === '/api/jobs/' + large + '/backup' ||
         u.pathname === '/api/jobs/' + large + '/base' ||
@@ -101,7 +102,10 @@ try {
     assert.equal(n, 1024);
     assert.equal(first, 0);
     const unit = n / (80 * 1.14);
-    assert(Math.abs(width - unit * w) < 3 && Math.abs(height - unit * h) < 3, JSON.stringify(rendered));
+    assert(
+      Math.abs(width - unit * w) < 3 && Math.abs(height - unit * h) < 3,
+      JSON.stringify(rendered),
+    );
     assert.deepEqual(direction, [x, y]);
   });
   async function pngSize(q, suffix, width, height) {
@@ -120,6 +124,66 @@ try {
   await click('#sideClay');
   await visible('#saveFace:enabled');
   assert.match(await get('#sideCaption').innerText(), /右侧/);
+  await click('#openOutline');
+  await visible('#outlines');
+  assert.match(await get('#outlineFace').innerText(), /右侧/);
+  assert(await get('#saveOutlines').isDisabled());
+  // The original tetrahedron and the metric version have the same proportions.
+  await click('#useOriginal');
+  await visible('#saveOutlines:enabled');
+  assert.equal(await get('#outlineTabs .matched').count(), 6);
+  for (const pct of await get('#outlineTabs small').allTextContents())
+    assert(parseFloat(pct.replace('>', '')) > 99.4, pct);
+  await pngSize('#saveOutlines', '-outlines.png', 2880, 2146);
+  await page.keyboard.press('ArrowLeft');
+  assert.match(await get('#outlineFace').innerText(), /正面/);
+  await click('#clearOutline');
+  assert.equal(await get('#outlineTabs .matched').count(), 5);
+  const { data, counts } = await page.evaluate(async () => {
+    const { normalize, difference } = await import('/static/contours.js?v=13');
+    const draw = (x, y, w, h, hole = false) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 900;
+      const g = canvas.getContext('2d');
+      g.fillRect(x, y, w, h);
+      if (hole) g.clearRect(x + w / 4, y + h / 4, w / 2, h / 2);
+      return canvas;
+    };
+    const sample = draw(100, 100, 672, 672);
+    const a = normalize(sample);
+    const counts = [
+      difference(a, normalize(draw(17, 9, 336, 336))).areas,
+      difference(a, normalize(draw(120, 60, 672, 336))).areas,
+      difference(normalize(draw(70, 50, 672, 672, true)), a).areas,
+    ];
+    return { data: sample.toDataURL('image/png').split(',')[1], counts };
+  });
+  const area = 672 * 672;
+  assert.deepEqual(counts, [
+    [area, 0, 0],
+    [area / 2, area / 2, 0],
+    [(area * 3) / 4, 0, area / 4],
+  ]);
+  await get('#outlinePhoto').setInputFiles({
+    name: 'temporary.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(data, 'base64'),
+  });
+  await visible('#outlineTabs [data-face="front"].matched');
+  assert.equal(await get('#outlineSource').innerText(), '透明参考图');
+  assert(Math.abs(parseFloat(await get('#outlineScore strong').innerText()) - 25) < 0.6);
+  await click('#outlineImages [data-layer="photo"]');
+  await click('#outlineImages [data-layer="model"]');
+  await click('#outlineImages [data-layer="delta"]');
+  await page.setViewportSize({ width: 360, height: 760 });
+  assert(await get('#outlines').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  await page.keyboard.press('Escape');
+  await get('#outlines').waitFor({ state: 'hidden' });
+  assert.match(await get('#sideCaption').innerText(), /右侧/);
+  await click('#openOutline');
+  assert.equal(await get('#outlineTabs .matched').count(), 0);
+  await click('#outlines .close');
+  await page.setViewportSize({ width: 1420, height: 880 });
   await page.keyboard.press('Escape');
   await visible('#sideViews');
   await page.keyboard.press('Escape');

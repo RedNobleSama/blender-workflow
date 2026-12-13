@@ -1,3 +1,5 @@
+import { createOutline } from './outline.js?v=13';
+
 const $ = (q) => document.querySelector(q);
 const format = (v) => (v < 0.01 && v > 0 ? '<0.01' : v.toFixed(2));
 const countText = (i) => String(i + 1).padStart(2, '0');
@@ -111,7 +113,8 @@ function drawSheet(job, frames, views, mm, plain) {
   return sheet;
 }
 
-export function createSheet({ toast }) {
+export function createSheet({ toast, request, fileURL }) {
+  const outline = createOutline({ toast, request, fileURL });
   const dialog = $('#sides'),
     grid = $('#sideViews'),
     focus = $('#sideFocus');
@@ -133,7 +136,7 @@ export function createSheet({ toast }) {
     $('#sideColor').setAttribute('aria-pressed', String(!plain));
     $('#sideClay').setAttribute('aria-pressed', String(plain));
     const blocked = loading || saving || frames.length !== 6;
-    $('#saveSheet').disabled = $('#saveFace').disabled = blocked;
+    $('#openOutline').disabled = $('#saveSheet').disabled = $('#saveFace').disabled = blocked;
     $('#sideColor').disabled = $('#sideClay').disabled = saving;
     $('#sheetBusy').textContent = loading ? '投影 ' + frames.length + ' / 6' : saving ? '导出中…' : '';
     grid.setAttribute('aria-busy', String(loading));
@@ -250,6 +253,10 @@ export function createSheet({ toast }) {
       }
     }
   }
+  $('#openOutline').onclick = () => {
+    if (!loading && !saving && frames.length === 6)
+      outline.open(viewer, job, views, frames, Math.max(0, active));
+  };
   $('#sideColor').onclick = () => {
     if (plain || !frames.length) render(false);
   };
@@ -264,6 +271,7 @@ export function createSheet({ toast }) {
   document.addEventListener('keydown', (event) => {
     if (
       !dialog.open ||
+      $('#outlines').open ||
       event.altKey ||
       event.ctrlKey ||
       event.metaKey ||
@@ -283,6 +291,7 @@ export function createSheet({ toast }) {
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
     ++session;
+    outline.close();
     release();
     active = -1;
     saving = loading = false;

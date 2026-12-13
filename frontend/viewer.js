@@ -453,6 +453,29 @@ export function createViewer(host) {
     root.updateMatrixWorld(true);
     return size.multiplyScalar(k);
   }
+  async function referenceProjections(url, pose) {
+    // Keep the orbit scene, wireframe and split-view settings untouched.
+    const root = await readAsset(url);
+    let pass;
+    try {
+      orient(root, pose);
+      const parts = [];
+      root.traverse((mesh) => {
+        if (mesh.isMesh) parts.push({ mesh, source: mesh.geometry });
+      });
+      pass = projections(renderer, root, parts, null, true);
+      return {
+        render: pass.render,
+        dispose() {
+          pass.dispose();
+          dispose(root);
+        },
+      };
+    } catch (error) {
+      dispose(root);
+      throw error;
+    }
+  }
   function reframe(pose, reset) {
     orient(asset, pose);
     const size = fitAsset(asset, new THREE.Box3().setFromObject(asset));
@@ -821,6 +844,7 @@ export function createViewer(host) {
     grid,
     capture,
     projections: (mm, plain) => projections(renderer, asset, meshes, mm, plain),
+    referenceProjections,
     parts,
     partAt,
     compare,

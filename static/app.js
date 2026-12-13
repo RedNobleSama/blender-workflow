@@ -1,9 +1,9 @@
-import { createViewer } from './viewer.min.js?v=11';
-import { createSheet } from './sheet.js?v=9';
+import { createViewer } from './viewer.min.js?v=13';
+import { createSheet } from './sheet.js?v=13';
 import { createFlow } from './flow.js?v=12';
 import { createCandidates } from './candidates.js?v=8';
-import { createFinish } from './finish.js?v=11';
-import { createLibrary, versionTitle } from './library.js?v=12';
+import { createFinish } from './finish.js?v=13';
+import { createLibrary, versionTitle } from './library.js?v=13';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
 const token = $('meta[name="studio-token"]').content;
@@ -96,6 +96,9 @@ async function request(url, data) {
     options.body = JSON.stringify(data);
   }
   const response = await fetch(url, options);
+  if (response.ok && response.headers.get('Content-Type') === 'image/png') {
+    return { blob: await response.blob(), method: response.headers.get('X-Forma-Mask') };
+  }
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error || '请求失败，请刷新后再试。');
   return result;
@@ -677,7 +680,7 @@ for (const name of ['spin', 'wire', 'grid']) {
 }
 $('#zoomIn').onclick = () => viewer?.zoom(1.2);
 $('#zoomOut').onclick = () => viewer?.zoom(1 / 1.2);
-const sheet = createSheet({ toast });
+const sheet = createSheet({ toast, request, fileURL });
 $('#sheetView').onclick = () => {
   if (
     !viewer ||

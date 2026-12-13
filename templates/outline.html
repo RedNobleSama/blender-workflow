@@ -1,0 +1,49 @@
+<dialog id="outlines" aria-labelledby="outlineTitle">
+  <div class="heading">
+    <h2 id="outlineTitle">{{ icon('scan-eye') }}轮廓校对</h2>
+    <span id="outlineCount"></span>
+    <button class="plain close" aria-label="关闭轮廓校对">{{ icon('x') }}</button>
+  </div>
+  <div id="outlineTabs" role="group" aria-label="选择校对方向"></div>
+  <div id="outlineBody">
+    <div id="outlineStage">
+      <div id="outlineImages" role="group" aria-label="查看图层">
+        <button data-layer="delta" aria-pressed="true">差异</button>
+        <button data-layer="model" aria-pressed="false">模型</button>
+        <button data-layer="photo" aria-pressed="false">参考</button>
+      </div>
+      <span id="outlineAxis"></span>
+      <canvas id="outlineMap" width="768" height="768" role="img" aria-label="投影轮廓"></canvas>
+      <div id="outlineWait" hidden role="status"></div>
+    </div>
+    <div id="outlinePanel">
+      <div class="outlineLabel"><b id="outlineFace"></b><span id="outlineSource"></span></div>
+      <div id="outlineBlank">
+        <b>为这个方向添加参考图</b>
+        <p>选择同一物体、相同视角的照片或透明 PNG。每个方向可以单独校对。</p>
+      </div>
+      <div id="outlineScores" aria-live="polite" hidden>
+        <div id="outlineScore"><strong></strong><span>轮廓重合度 · IoU</span></div>
+        <div id="outlineBar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <dl id="outlineLegend">
+          <div><dt>重合区域</dt><dd></dd></div>
+          <div><dt>仅模型有</dt><dd></dd></div>
+          <div><dt>仅参考图有</dt><dd></dd></div>
+        </dl>
+      </div>
+      <div id="outlineInputs">
+        <input id="outlinePhoto" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        <button class="border" id="choosePhoto">{{ icon('image-plus') }}<span>添加参考图</span></button>
+        <button class="border" id="useMatte">{{ icon('scan-line') }}用任务抠图</button>
+        <button class="border" id="useOriginal">{{ icon('git-compare-arrows') }}<span>对照修整前的六面</span></button>
+        <button class="plain" id="clearOutline">移除此面参考</button>
+      </div>
+      <p id="outlineError" class="error" role="alert" hidden></p>
+      <p id="outlinePrivacy">照片只在本机抠图，关闭校对窗口后清除临时参考。</p>
+    </div>
+  </div>
+  <div id="outlineFoot">
+    <p>主体居中，最长边等比对齐。仅比较二维外形，拍摄角度和抠图会影响结果。</p>
+    <button class="dark" id="saveOutlines" disabled>{{ icon('download') }}导出校对图</button>
+  </div>
+</dialog>
