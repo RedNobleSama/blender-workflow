@@ -204,11 +204,39 @@ export function createViewer(host) {
   const up = new THREE.Vector3().crossVectors(direction, right);
   // Blender Z-up corresponds to GLB Y-up.
   const axes = [new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, -1)];
-  const paths = document.querySelectorAll('.axis path');
-  const labels = document.querySelectorAll('.axis text');
+  const paths = host.parentElement.querySelectorAll('.axis path');
+  const labels = host.parentElement.querySelectorAll('.axis text');
+  let cutting = null,
+    comparison,
+    compareMesh,
+    overlay,
+    steep,
+    isWire = false;
+  const glow = new THREE.MeshBasicMaterial({
+    color: 0xffb85b,
+    transparent: true,
+    opacity: 0.78,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
   function draw() {
     if (!asset) return;
-    renderer.render(scene, camera);
+    if (comparison && cutting !== null) {
+      const { clientWidth: w, clientHeight: h } = host;
+      const x = Math.round(w * cutting);
+      renderer.setScissorTest(true);
+      for (const [show, left, width] of [
+        [true, 0, x],
+        [false, x, w - x],
+      ]) {
+        comparison.visible = show;
+        asset.visible = !show;
+        renderer.setScissor(left, 0, width, h);
+        renderer.render(scene, camera);
+      }
+      renderer.setScissorTest(false);
+    } else renderer.render(scene, camera);
     const value = String(Math.round((100 * baseline) / controls.getDistance()));
     if (host.dataset.zoom !== value) host.dataset.zoom = value;
     const inverse = camera.quaternion.clone().invert();
@@ -372,7 +400,144 @@ export function createViewer(host) {
     root.add(new THREE.Mesh(geometry, material));
     return root;
   }
-  async function load(url) {
+  function orient(root, pose) {
+    const half = Math.PI / 2;
+    root.position.set(0, 0, 0);
+    root.scale.setScalar(1);
+    root.rotation.set(
+      pose === 'back' ? -half : pose === 'invert' ? Math.PI : 0,
+      0,
+      pose === 'side' ? -half : 0,
+    );
+    root.updateMatrixWorld(true);
+  }
+  function fitAsset(root, bounds) {
+    const size = bounds.getSize(new THREE.Vector3());
+    const longest = Math.max(size.x, size.y, size.z);
+    if (!Number.isFinite(longest) || !longest) throw new Error('网格范围无效');
+    // Normalize only the display copy. Real-world GLBs may be centimetres tall.
+    const k = 2 / longest;
+    root.scale.setScalar(k);
+    root.position.copy(bounds.getCenter(new THREE.Vector3())).multiplyScalar(-k);
+    root.updateMatrixWorld(true);
+    return size.multiplyScalar(k);
+  }
+  function reframe(pose, reset) {
+    orient(asset, pose);
+    const size = fitAsset(asset, new THREE.Box3().setFromObject(asset));
+    const y = -size.y * 0.5 - 0.005;
+    const radius = Math.max(size.x, size.z, 1.48) * 0.79;
+    stage.fit(renderer, scene, radius, y);
+    measure(radius, y);
+    resize(reset);
+  }
+  const styleMesh = (mesh) => {
+    if (!mesh.geometry.getAttribute('normal')) mesh.geometry.computeVertexNormals();
+    if (mesh.material.isMeshStandardMaterial) mesh.material.onBeforeCompile = reflection;
+    return { mesh, material: mesh.material, geometry: mesh.geometry, source: mesh.geometry };
+  };
+  const slopeMaterial = new THREE.MeshBasicMaterial({
+    color: 0xff6741,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
+  });
+  function clearSlope() {
+    if (steep) {
+      steep.removeFromParent();
+      steep.geometry.dispose();
+      steep = null;
+    }
+  }
+  // Same area-weighted geometric screen as geometry.overhangs. GLB stores
+  // (x,z,-y). The part's unscaled positions are in the original GLB space.
+  function slope(settings) {
+    clearSlope();
+    const part = meshes[0];
+    if (!settings || !part) {
+      draw();
+      return null;
+    }
+    const { floor, scale, pose } = settings;
+    const up = { upright: [0, 1, 0], back: [0, 0, 1], side: [-1, 0, 0], invert: [0, -1, 0] }[pose];
+    const axis = new THREE.Vector3(...up);
+    const { index, attributes } = part.geometry;
+    const a = new THREE.Vector3(),
+      b = new THREE.Vector3(),
+      c = new THREE.Vector3();
+    const highlighted = [];
+    let total = 0,
+      suspect = 0;
+    for (let i = 0; i < index.count; i += 3) {
+      const ia = index.getX(i),
+        ib = index.getX(i + 1),
+        ic = index.getX(i + 2);
+      a.fromBufferAttribute(attributes.position, ia);
+      b.fromBufferAttribute(attributes.position, ib);
+      c.fromBufferAttribute(attributes.position, ic);
+      const h = ((a.dot(axis) + b.dot(axis) + c.dot(axis)) / 3 - floor) * scale;
+      const normal = b.sub(a).cross(c.sub(a));
+      const area2 = normal.length();
+      total += area2;
+      if (h > 0.2 && normal.dot(axis) < -Math.SQRT1_2 * area2) {
+        suspect += area2;
+        highlighted.push(ia, ib, ic);
+      }
+    }
+    if (highlighted.length) {
+      const patch = new THREE.BufferGeometry();
+      patch.setAttribute('position', attributes.position.clone());
+      patch.setIndex(highlighted);
+      steep = new THREE.Mesh(patch, slopeMaterial);
+      part.mesh.add(steep);
+    }
+    draw();
+    return { percent: total ? (100 * suspect) / total : 0, triangles: highlighted.length / 3 };
+  }
+  function underside() {
+    camera.position.set(0.18, -0.93, 0.76).setLength(baseline);
+    controls.update(0);
+    draw();
+  }
+  function clearGlow() {
+    clearSlope();
+    if (overlay) {
+      overlay.removeFromParent();
+      overlay.geometry.dispose();
+      overlay = null;
+    }
+  }
+  function resetMesh(part) {
+    part.mesh.material = part.material;
+    part.mesh.geometry = part.source;
+    if (part.source !== part.geometry) part.geometry.dispose();
+    part.geometry = part.source;
+    part.wire?.dispose();
+    part.wire = null;
+  }
+  function clear() {
+    ++request;
+    spin(false);
+    clearGlow();
+    cutting = null;
+    if (comparison) {
+      scene.remove(comparison);
+      resetMesh(compareMesh);
+      dispose(comparison);
+      comparison = compareMesh = null;
+    }
+    if (asset) {
+      scene.remove(asset);
+      for (const part of meshes) resetMesh(part);
+      meshes.length = 0;
+      dispose(asset);
+      asset = null;
+    }
+    isWire = false;
+    renderer.clear();
+  }
+  async function load(url, pose = 'upright') {
     const current = ++request;
     spin(false);
     const next = await readAsset(url);
@@ -380,32 +545,13 @@ export function createViewer(host) {
       dispose(next);
       return;
     }
-    if (asset) {
-      scene.remove(asset);
-      for (const part of meshes) {
-        part.mesh.material = part.material;
-        part.mesh.geometry = part.geometry;
-        part.wire?.dispose();
-      }
-      meshes.length = 0;
-      dispose(asset);
-    }
+    clear();
     asset = next;
     scene.add(asset);
-    const box = new THREE.Box3().setFromObject(asset);
-    const size = box.getSize(new THREE.Vector3());
-    asset.position.sub(box.getCenter(new THREE.Vector3()));
-    asset.updateMatrixWorld(true);
     asset.traverse((mesh) => {
-      if (!mesh.isMesh) return;
-      if (mesh.material.isMeshStandardMaterial) mesh.material.onBeforeCompile = reflection;
-      meshes.push({ mesh, material: mesh.material, geometry: mesh.geometry });
+      if (mesh.isMesh) meshes.push(styleMesh(mesh));
     });
-    const y = -size.y * 0.5 - 0.005;
-    const radius = Math.max(size.x, size.z, 1.48) * 0.79;
-    stage.fit(renderer, scene, radius, y);
-    measure(radius, y);
-    home();
+    reframe(pose, true);
     return meshes.reduce(
       (counts, { geometry }) => {
         counts.vertices += geometry.attributes.position.count;
@@ -416,7 +562,8 @@ export function createViewer(host) {
     );
   }
   function wire(value) {
-    for (const part of meshes) {
+    isWire = !!value;
+    for (const part of compareMesh ? [...meshes, compareMesh] : meshes) {
       if (value && !part.wire) {
         // Only expand position and normal, not textures or dense vertex colours.
         const triangles = new THREE.BufferGeometry();
@@ -439,5 +586,123 @@ export function createViewer(host) {
     draw();
     return renderer.domElement.toDataURL('image/png');
   }
-  return { load, wire, spin, home, zoom, grid, capture };
+  // Build compact display buffers. Bounding boxes, ray hits and wireframes then
+  // refer to just the visible subset, even for a very small isolated component.
+  function subset(source, ids, selected, positionOnly = false) {
+    if (!ids || ids.length !== source.attributes.position.count || !source.index)
+      throw new Error('部件索引与模型不匹配');
+    const remap = new Int32Array(ids.length).fill(-1),
+      visible = [],
+      index = [];
+    for (let i = 0; i < ids.length; i++) {
+      if (selected.has(ids[i])) {
+        remap[i] = visible.length;
+        visible.push(i);
+      }
+    }
+    for (const v of source.index.array) if (remap[v] >= 0) index.push(remap[v]);
+    const geometry = new THREE.BufferGeometry();
+    for (const [key, attr] of Object.entries(source.attributes)) {
+      if (positionOnly && key !== 'position') continue;
+      const out = new Float32Array(visible.length * attr.itemSize);
+      for (let i = 0; i < visible.length; i++) {
+        for (let j = 0; j < attr.itemSize; j++)
+          out[i * attr.itemSize + j] = attr.getComponent(visible[i], j);
+      }
+      geometry.setAttribute(key, new THREE.BufferAttribute(out, attr.itemSize));
+    }
+    geometry.setIndex(index);
+    return { geometry, visible };
+  }
+  function parts(ids, selected, pose, focus = -1, solo = false) {
+    const part = meshes[0];
+    if (!asset || meshes.length !== 1 || !selected.length) return;
+    clearGlow();
+    const filter = ids ? selected.join(',') : 'all';
+    if (part.filter !== filter || part.pose !== pose) {
+      resetMesh(part);
+      part.ids = ids;
+      part.visible = null;
+      if (ids) {
+        const { geometry, visible } = subset(part.source, ids, new Set(selected));
+        part.mesh.geometry = part.geometry = geometry;
+        part.visible = visible;
+      }
+      part.filter = filter;
+      part.pose = pose;
+      reframe(pose, false);
+    }
+    if (ids && focus >= 0 && !solo && selected.includes(focus)) {
+      const { geometry } = subset(part.source, ids, new Set([focus]), true);
+      overlay = new THREE.Mesh(geometry, glow);
+      overlay.renderOrder = 5;
+      part.mesh.add(overlay);
+    }
+    wire(isWire);
+  }
+  function partAt(event) {
+    const part = meshes[0];
+    if (!part?.ids) return -1;
+    const box = host.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(
+      {
+        x: (2 * (event.clientX - box.left)) / box.width - 1,
+        y: 1 - (2 * (event.clientY - box.top)) / box.height,
+      },
+      camera,
+    );
+    const hit = ray.intersectObject(part.mesh, false)[0];
+    if (!hit) return -1;
+    const vertex = part.geometry.index.getX(3 * hit.faceIndex);
+    return part.ids[part.visible[vertex]];
+  }
+  // Both versions share the same camera and lights. Align the original on
+  // the retained volume, so removing a distant fragment cannot shift the model.
+  async function compare(url, pose, bounds) {
+    const version = request;
+    if (!comparison) {
+      const next = await readAsset(url);
+      if (version !== request || !asset) {
+        dispose(next);
+        return false;
+      }
+      orient(next, pose);
+      const box = bounds
+        ? new THREE.Box3(
+            new THREE.Vector3(bounds[0][0], bounds[0][2], -bounds[1][1]),
+            new THREE.Vector3(bounds[1][0], bounds[1][2], -bounds[0][1]),
+          ).applyMatrix4(next.matrixWorld)
+        : new THREE.Box3().setFromObject(next);
+      fitAsset(next, box);
+      next.traverse((mesh) => {
+        if (mesh.isMesh) compareMesh = styleMesh(mesh);
+      });
+      comparison = next;
+      comparison.visible = false;
+      scene.add(next);
+      wire(isWire);
+    }
+    return true;
+  }
+  function curtain(position) {
+    cutting = position;
+    draw();
+  }
+  return {
+    load,
+    clear,
+    wire,
+    spin,
+    home,
+    zoom,
+    grid,
+    capture,
+    parts,
+    partAt,
+    compare,
+    curtain,
+    slope,
+    underside,
+  };
 }

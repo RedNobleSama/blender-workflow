@@ -9,7 +9,8 @@
 <link rel="icon" href="/static/mark.svg">
 <link rel="stylesheet" href="/static/style.css?v=3">
 <link rel="stylesheet" href="/static/flow.css?v=3">
-<script type="module" src="/static/app.js?v=3"></script>
+<link rel="stylesheet" href="/static/finish.css?v=4">
+<script type="module" src="/static/app.js?v=4"></script>
 </head>
 <body>
 <header>
@@ -107,6 +108,11 @@
     <section id="workspace">
       <div class="stars" aria-hidden="true"></div>
       <div id="canvas" hidden></div>
+      <div id="curtain" hidden>
+        <div class="dividerTrack"></div>
+        <input id="split" type="range" min="0" max="100" value="50" aria-label="修整前后分界线">
+        <span class="oldSide">修整前</span><span class="newSide">修整后</span>
+      </div>
       <div id="still" hidden>
         <figure id="pairedSource" hidden><img id="sourcePhoto" alt="原始参考图"><figcaption>原始参考图</figcaption></figure>
         <figure id="shownImage"><img id="photo" alt="生成结果"><figcaption hidden>抠图结果</figcaption></figure>
@@ -124,9 +130,11 @@
       </div>
       <div class="stageTop">
         <div class="tabs" id="tabs" role="group" aria-label="预览内容">
+          <button data-file="original.glb" hidden>{{ icon('layers-2') }}原版</button>
           <button data-file="model.glb">{{ icon('box') }}3D 模型</button>
           <button data-file="source.png">{{ icon("image") }}参考图</button>
           <button data-file="cutout.png">{{ icon("scan") }}抠图</button>
+          <button id="compareVersion" aria-pressed="false" hidden>{{ icon("columns-2") }}对比</button>
           <button data-file="preview.png">{{ icon("aperture") }}渲染图</button>
         </div>
         <div class="stageActions">
@@ -186,8 +194,10 @@
         <small id="stats">生成后可导出 Blender 工程和 GLB 模型</small>
       </div>
       <div class="actions" hidden>
-        <button class="border" id="reuse" title="用这张参考图重新建模">{{ icon("image-plus") }}用此图建模</button>
-        <button class="border" id="open">{{ icon("arrow-up-right") }}在 Blender 中打开</button>
+        <button class="border" id="finish" hidden aria-haspopup="dialog">{{ icon("pencil-ruler") }}修整与打印</button>
+        <button class="border" id="bambu" hidden aria-haspopup="dialog">{{ icon("printer") }}<span>Bambu Studio</span></button>
+        <button class="border" id="reuse" title="用这张参考图重新建模">{{ icon("image-plus") }}<span>用此图建模</span></button>
+        <button class="border" id="open" title="在 Blender 中打开" aria-label="在 Blender 中打开">{{ icon("arrow-up-right") }}Blender</button>
         <div class="downloads">
           <button id="export" class="dark" aria-expanded="false" aria-controls="files">{{ icon("download") }}导出 {{ icon("chevron-down") }}</button>
           <div id="files" hidden></div>
@@ -196,6 +206,7 @@
     </section>
   </article>
 </main>
+{% include "finish.html" %}
 <dialog id="flowDialog" aria-labelledby="flowTitle">
   <div class="heading">
     <h2 id="flowTitle">工作流详情</h2>
@@ -278,6 +289,10 @@
 </dialog>
 <dialog id="drawer">
   <div class="heading"><h2>生成记录</h2><span id="queueSummary"></span><button class="plain close" aria-label="关闭">{{ icon("x") }}</button></div>
+  <div id="historyFilters">
+    <label>{{ icon('search') }}<input type="search" id="historySearch" aria-label="搜索生成记录" placeholder="搜索名称、提示词或编号"></label>
+    <select id="historyMode" aria-label="筛选记录"><option value="all">全部记录</option><option value="open">未完成</option><option value="mesh">已有模型</option><option value="finish">修整版本</option><option value="print">打印文件</option><option value="family">同一来源</option></select>
+  </div>
   <div id="jobs"></div>
 </dialog>
 <dialog id="meshDialog" aria-labelledby="meshHeading">

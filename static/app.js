@@ -1,5 +1,6 @@
-import { createViewer } from './viewer.min.js?v=3';
-import { createFlow } from './flow.js?v=3';
+import { createViewer } from './viewer.min.js?v=4';
+import { createFlow } from './flow.js?v=4';
+import { createFinish } from './finish.js?v=4';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
 const token = $('meta[name="studio-token"]').content;
@@ -9,6 +10,8 @@ const labels = {
   cutout: '提取主体',
   reconstruct: 'TripoSR 重建',
   blender: 'Blender 导出',
+  inspect: '网格检查',
+  print: '打印文件',
 };
 const names = {
   'source.png': '原始参考图',
@@ -17,12 +20,23 @@ const names = {
   'preview.png': 'Blender 渲染图',
   'model.blend': 'Blender 工程',
   'model.glb': 'GLB 模型',
+  'original.glb': '修整前模型',
+  'mesh-report.json': '网格检查报告',
+  'recipe.json': '修整参数',
+  'model.stl': '毫米网格',
+  'model.3mf': '打印模型',
   'raw.ply': '原始三维网格',
   'forma-3d.zip': '网格与参考图',
   'job.json': '参数记录',
   'run.log': '任务日志',
 };
-const modeNames = { tripo: '三维重建', quick: '快速轮廓', image: '参考图', mesh: '导入网格' };
+const modeNames = {
+  tripo: '三维重建',
+  quick: '快速轮廓',
+  image: '参考图',
+  mesh: '导入网格',
+  finish: '模型修整',
+};
 const examples = [
   '一只戴着绿色围巾的白色小熊，坐着，黏土玩具，黑色小眼睛',
   '一个橙色小机器人玩具，黑色面罩，圆形头部，短腿，全身',
@@ -41,6 +55,8 @@ let viewer,
   loaded = '',
   pinned = false,
   compare = false,
+  splitting = false,
+  hasBambu = false,
   busyBeforeReview = false,
   rawStats,
   loadVersion = 0,
@@ -59,12 +75,19 @@ function toast(message) {
 }
 async function request(url, data) {
   const options = data ? { method: 'POST', headers: { 'X-Studio': token }, body: data } : {};
+  if (data && !(data instanceof FormData)) {
+    options.headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(data);
+  }
   const response = await fetch(url, options);
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error || '请求失败，请刷新后再试。');
   return result;
 }
+const finish = createFinish({ request, select, fileURL, toast, makeLink });
 const flow = createFlow({
+  finish,
+  handoff: (job) => finish.handoff(job, hasBambu),
   request,
   select,
   fileURL,
@@ -448,8 +471,9 @@ new MutationObserver(syncZoom).observe($('#canvas'), {
 function showViewerTools(ready) {
   for (const item of $$('#zoom, #capture, #tools, .axis')) item.hidden = !ready;
   const raw = activeFile === 'raw.ply';
-  const stats = raw ? rawStats : current?.stats;
-  $('#viewKind').textContent = raw ? '原始网格' : '透视视图';
+  const original = activeFile === 'original.glb';
+  const stats = raw || original ? rawStats : current?.stats;
+  $('#viewKind').textContent = raw ? '原始网格' : original ? '修整前' : '透视视图';
   $('#vertices').textContent = stats?.vertices?.toLocaleString('en-US') || '—';
   $('#triangles').textContent = stats?.triangles?.toLocaleString('en-US') || '—';
   $('.telemetry').hidden = !ready || !stats;
@@ -467,18 +491,62 @@ $('#compareCutout').onclick = () => {
   compare = !compare;
   syncCompare();
 };
+function setCurtain(on) {
+  splitting = on;
+  $('#curtain').hidden = !on;
+  $('#compareVersion').setAttribute('aria-pressed', String(on));
+  $('#compareVersion').classList.toggle('active', on);
+  $('#workspace').classList.toggle('comparing', on);
+  $('#tabs [data-file="model.glb"]').classList.toggle('active', !on && activeFile === 'model.glb');
+  $('#tabs [data-file="model.glb"]').setAttribute(
+    'aria-pressed',
+    String(!on && activeFile === 'model.glb'),
+  );
+  const x = Number($('#split').value);
+  $('#curtain').style.setProperty('--cut', x + '%');
+  viewer?.curtain(on ? x / 100 : null);
+}
+$('#split').oninput = () => setCurtain(true);
+$('#compareVersion').onclick = async () => {
+  if (splitting) {
+    setCurtain(false);
+    return;
+  }
+  const job = current;
+  pinned = true;
+  const button = $('#compareVersion');
+  button.disabled = true;
+  try {
+    if (activeFile !== 'model.glb') await display('model.glb');
+    if (job !== current || loaded !== fileURL(job, 'model.glb')) return;
+    const ok = await viewer.compare(
+      fileURL(job, 'original.glb'),
+      job.finish.pose,
+      job.input_report?.selection_bounds,
+    );
+    if (ok && job === current && activeFile === 'model.glb') {
+      $('#split').value = '50';
+      setCurtain(true);
+    }
+  } catch {
+    toast('暂时无法对比，请检查修整前的模型。');
+  } finally {
+    button.disabled = noWebGL;
+  }
+};
 async function display(name) {
   const job = current;
   activeFile = name;
   stopSpin();
-  const model = name === 'model.glb' || name === 'raw.ply';
+  if (splitting) setCurtain(false);
+  const model = name === 'model.glb' || name === 'raw.ply' || name === 'original.glb';
   const url = name ? fileURL(job, name) : '';
   const version = ++loadVersion;
   flow.highlight(name);
   syncCompare();
   const onRaw = name === 'raw.ply';
   $('#workspace').classList.toggle('showRaw', onRaw);
-  $$('#tabs button').forEach((b) => {
+  $$('#tabs [data-file]').forEach((b) => {
     const chosen = b.dataset.file === name;
     b.classList.toggle('active', chosen);
     b.setAttribute('aria-pressed', String(chosen));
@@ -501,9 +569,9 @@ async function display(name) {
   try {
     viewer ??= createViewer($('#canvas'));
     loaded = '';
-    const stats = await viewer.load(url);
+    const stats = await viewer.load(url, name === 'original.glb' ? job.finish?.pose : undefined);
     if (loadVersion === version && stats) {
-      if (onRaw) rawStats = stats;
+      if (onRaw || name === 'original.glb') rawStats = stats;
       loaded = url;
       viewer.grid($('#grid').classList.contains('active'));
       showViewerTools(activeFile === name);
@@ -513,7 +581,7 @@ async function display(name) {
     console.warn(error);
     if (!viewer) noWebGL = true;
     if (loadVersion === version) {
-      if (noWebGL) $('#tabs [data-file="model.glb"]').disabled = true;
+      if (noWebGL) for (const b of $$('#tabs [data-file$=".glb"],#compareVersion')) b.disabled = true;
       const fallback = ['preview.png', 'cutout.png', 'source.png'].find((f) => job.files.includes(f));
       pinned = true;
       display(fallback || '');
@@ -561,13 +629,15 @@ document.onfullscreenchange = () =>
     'href',
     '/static/icons.svg#' + (document.fullscreenElement ? 'minimize-2' : 'maximize-2'),
   );
-$$('#tabs button').forEach(
+$$('#tabs [data-file]').forEach(
   (b) =>
     (b.onclick = () => {
       pinned = true;
       display(b.dataset.file);
     }),
 );
+$('#finish').onclick = () => finish.open(current);
+$('#bambu').onclick = () => finish.handoff(current, hasBambu);
 $('#open').onclick = async () => {
   try {
     await request('/api/jobs/' + current.id + '/open', new FormData());
@@ -618,6 +688,11 @@ function render(job) {
     $('#resultPhoto').src = fileURL(job, hasSource ? 'source.png' : 'preview.png');
 
   const info = [modeNames[job.options.mode]];
+  if (job.result) {
+    info.push(job.result.dimensions_mm.map((x) => x.toFixed(2)).join(' × ') + ' mm');
+    if (job.result.fits === false) info.push('超出可用空间');
+    if (job.result.floating) info.push(job.result.floating + ' 个部件悬空');
+  }
   if (job.options.prompt) info.push(sourceName(job));
   if (job.options.reconstruction === 'colab') info.push('Colab 重建');
   if (['tripo', 'mesh'].includes(job.options.mode) && job.options.resolution)
@@ -628,16 +703,28 @@ function render(job) {
   if (job.elapsed) info.push(job.elapsed.toFixed(1) + ' 秒');
   $('#stats').textContent = info.join('   ·   ');
   $('#stats').title = [info.join(' · '), job.sd_prompt].filter(Boolean).join('\n');
-  $$('#tabs button').forEach(
-    (b) =>
-      (b.disabled = !job.files.includes(b.dataset.file) || (noWebGL && b.dataset.file === 'model.glb')),
-  );
+  const isFinish = job.options.mode === 'finish';
+  for (const b of $$('#tabs [data-file]')) {
+    const file = b.dataset.file;
+    b.hidden =
+      file === 'original.glb' ? !isFinish : isFinish && ['source.png', 'cutout.png'].includes(file);
+    b.disabled = !job.files.includes(file) || (noWebGL && file.endsWith('.glb'));
+  }
+  $('#compareVersion').hidden = !hasModel || !job.files.includes('original.glb');
+  $('#compareVersion').disabled = noWebGL || busy(job);
+  $('#finish').hidden = !hasModel;
+  $('#bambu').hidden = !job.files.includes('model.3mf');
   $('.actions').hidden = busy(job);
   $('#open').hidden = !hasModel;
   $('#reuse').hidden = !hasSource || job.status === 'review';
   const files = [
     'model.blend',
     'model.glb',
+    'model.3mf',
+    'model.stl',
+    'mesh-report.json',
+    'recipe.json',
+    'original.glb',
     'source.png',
     'cutout.png',
     'preview.png',
@@ -657,13 +744,15 @@ function render(job) {
     ? noWebGL
       ? 'preview.png'
       : 'model.glb'
-    : !noWebGL && job.files.includes('raw.ply')
-      ? 'raw.ply'
-      : job.files.includes('cutout.png')
-        ? 'cutout.png'
-        : hasSource
-          ? 'source.png'
-          : '';
+    : !noWebGL && job.files.includes('original.glb')
+      ? 'original.glb'
+      : !noWebGL && job.files.includes('raw.ply')
+        ? 'raw.ply'
+        : job.files.includes('cutout.png')
+          ? 'cutout.png'
+          : hasSource
+            ? 'source.png'
+            : '';
   if (activeFile !== preferred && (!pinned || !activeFile || !job.files.includes(activeFile)))
     display(preferred);
 }
@@ -673,7 +762,8 @@ function select(job, fill = true) {
   pinned = false;
   compare = job.status === 'review';
   busyBeforeReview = false;
-  if (fill) fillForm(job);
+  if (fill && job.options.mode !== 'finish') fillForm(job);
+  else if (fill && !activeFile) fillForm(null);
   activeFile = null;
   history.replaceState(null, '', '#' + job.id);
   render(job);
@@ -692,8 +782,9 @@ async function poll(id) {
   }
   pollTimer = setTimeout(() => poll(id), document.hidden ? 2400 : 520);
 }
-async function historyList() {
-  const { jobs, installed } = await request('/api/jobs');
+async function historyList(full = false) {
+  const { jobs, installed, bambu } = await request('/api/jobs' + (full ? '?scope=history' : ''));
+  hasBambu = !!bambu;
   const complete = Object.values(installed).every(Boolean);
   $('#health span').textContent = complete ? '本地就绪' : '环境不完整';
   $('#health').classList.toggle('warn', !complete);
@@ -707,9 +798,47 @@ async function historyList() {
     row.append(state);
     $('#deps').append(row);
   }
+  const row = document.createElement('div'),
+    status = document.createElement('small');
+  row.textContent = 'Bambu Studio（可选）';
+  status.textContent = hasBambu ? '已检测到' : '可手动导入';
+  if (hasBambu) status.className = 'success';
+  row.append(status);
+  $('#deps').append(row);
   return jobs;
 }
 $('#health').onclick = () => $('#system').showModal();
+let historyJobs = [];
+function filterHistory() {
+  const query = $('#historySearch').value.trim().toLowerCase(),
+    mode = $('#historyMode').value;
+  const parents = new Map(historyJobs.map((j) => [j.id, j.parent]));
+  function root(id) {
+    const seen = new Set();
+    while (parents.get(id) && !seen.has(id)) {
+      seen.add(id);
+      id = parents.get(id);
+    }
+    return id;
+  }
+  const origin = root(current?.id);
+  return historyJobs.filter((j) => {
+    if (
+      ![j.title, j.options.prompt, j.id, modeNames[j.options.mode]]
+        .join(' ')
+        .toLowerCase()
+        .includes(query)
+    )
+      return false;
+    if (mode === 'family') return origin === root(j.id);
+    if (mode === 'open') return j.status !== 'done';
+    if (mode === 'finish') return !!j.finish;
+    if (mode === 'mesh') return j.files.includes('model.glb');
+    if (mode === 'print') return j.files.includes('model.3mf');
+    return true;
+  });
+}
+$('#historySearch').oninput = $('#historyMode').onchange = () => renderHistory(filterHistory());
 let historyRefresh,
   historySession = 0;
 function renderHistory(jobs) {
@@ -717,7 +846,7 @@ function renderHistory(jobs) {
     activeCount = jobs.filter(busy).length;
   $('#queueSummary').textContent = activeCount ? activeCount + ' 个任务待完成' : '';
   if (!jobs.length) {
-    list.textContent = '还没有生成记录。';
+    list.textContent = historyJobs.length ? '没有符合条件的记录。' : '还没有生成记录。';
     return;
   }
   const items = new Map(Array.from(list.querySelectorAll('button'), (r) => [r.dataset.job, r]));
@@ -745,6 +874,7 @@ function renderHistory(jobs) {
           cutout: j.mask === 'manual' ? '手绘蒙版' : '重新抠图',
           reconstruct: '复用抠图',
           blender: '重新导出',
+          finish: j.finish?.mm + ' mm' + (j.finish?.package ? ' · 打印文件' : ''),
         }[j.resume_from]
       : null;
     row.querySelector('small').textContent = [
@@ -775,9 +905,16 @@ function renderHistory(jobs) {
     bar.setAttribute('aria-label', '任务进度');
     if (j.progress?.indeterminate && !p) bar.removeAttribute('value');
     else bar.value = p;
-    row.onclick = () => {
-      $('#drawer').close();
-      select(j);
+    row.onclick = async () => {
+      const session = historySession;
+      try {
+        const complete = await request('/api/jobs/' + j.id);
+        if (session !== historySession) return;
+        $('#drawer').close();
+        select(complete);
+      } catch (e) {
+        $('#queueSummary').textContent = e.message;
+      }
     };
     if (list.children[i] !== row) list.insertBefore(row, list.children[i] || null);
   }
@@ -785,10 +922,16 @@ function renderHistory(jobs) {
 }
 async function showHistory(session, show = false) {
   try {
-    const jobs = await historyList();
+    const jobs = await historyList(true);
     if (session !== historySession) return;
-    if (show) $('#jobs').replaceChildren();
-    renderHistory(jobs);
+    historyJobs = jobs;
+    if (show) {
+      $('#jobs').replaceChildren();
+      $('#historySearch').value = '';
+      $('#historyMode').value = 'all';
+      $('#historyMode [value="family"]').disabled = !current;
+    }
+    renderHistory(filterHistory());
     if (show) {
       $('#drawer').showModal();
       $('#jobs').scrollTop = 0;

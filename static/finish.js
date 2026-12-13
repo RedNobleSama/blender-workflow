@@ -1,0 +1,496 @@
+import { createViewer } from './viewer.min.js?v=4';
+
+const $ = (q) => document.querySelector(q);
+const all = (q) => Array.from(document.querySelectorAll(q));
+const fmt = (v) => v.toLocaleString('zh-CN');
+const dims = (items) => items.map((x) => x.toFixed(2)).join(' × ') + ' mm';
+const axes = ['X', 'Y', 'Z'];
+const poses = { upright: [0, 1, 2], back: [0, 2, 1], side: [2, 1, 0], invert: [0, 1, 2] };
+const name = (id) => (id === 0 ? '主体' : '部件 ' + (id + 1));
+const setNote = (selector, message = '') => {
+  const el = $(selector);
+  el.hidden = !message;
+  el.textContent = message;
+};
+const icon = (key) => {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'),
+    use = document.createElementNS(ns, 'use');
+  svg.classList.add('icon');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', '/static/icons.svg#' + key);
+  svg.append(use);
+  return svg;
+};
+function decode(encoded, count) {
+  if (!encoded) return null;
+  const bytes = atob(encoded);
+  if (bytes.length !== 2 * count) throw new Error('部件索引长度异常，请重新加载。');
+  const ids = new Uint16Array(count);
+  for (let i = 0; i < count; i++) ids[i] = bytes.charCodeAt(2 * i) | (bytes.charCodeAt(2 * i + 1) << 8);
+  return ids;
+}
+
+// Blender coordinates. All available poses are axis permutations with signs.
+// Use the selected bounds, including gaps between disconnected components.
+function measure(selected, pose, axis, mm) {
+  const order = poses[pose];
+  const span = order.map(
+    (i) => Math.max(...selected.map((p) => p.high[i])) - Math.min(...selected.map((p) => p.low[i])),
+  );
+  const ref = axis === 'max' ? Math.max(...span) : span[axes.indexOf(axis.toUpperCase())];
+  const k = mm / ref;
+  const result = span.map((v) => v * k);
+  const bottom = (p) => (pose === 'upright' ? p.low[2] : -p.high[order[2]]);
+  const floor = Math.min(...selected.map(bottom));
+  const gap = (p) => (bottom(p) - floor) * k;
+  const error =
+    !Number.isFinite(mm) || mm < 1 || mm > 2000
+      ? '目标尺寸应在 1 至 2000 毫米之间。'
+      : ref <= 1e-9
+        ? '此方向没有厚度，请更换尺寸基准。'
+        : Math.max(...result) > 2000.0001
+          ? '等比缩放后最长边超过 2000 毫米。'
+          : '';
+  return { result, gap, error, floor, scale: k };
+}
+
+export function createFinish({ request, select, fileURL, toast, makeLink }) {
+  const dialog = $('#finisher'),
+    form = $('#finishForm'),
+    host = $('#partCanvas'),
+    bedInputs = all('#bedDims input');
+  let job,
+    report,
+    ids,
+    viewer,
+    ready = false,
+    posting = false,
+    session = 0;
+  let pose,
+    ratio,
+    retained,
+    focus = -1,
+    solo = false,
+    rows = [],
+    requestedPrint = true,
+    riskMode = false,
+    riskSettings = null,
+    lastView = '';
+  const postingState = () => {
+    $('#commitFinish').disabled = posting || !$('#finishError').hidden;
+    $('#finisher .close').disabled = posting;
+    $('#finishSettings').inert = posting;
+    form.setAttribute('aria-busy', String(posting));
+  };
+  function values() {
+    return {
+      digest: report.digest,
+      keep: report.parts.filter((p) => retained.has(p.id)).map((p) => p.id),
+      pose,
+      ratio,
+      axis: $('#fitAxis').value,
+      mm: $('#sizeMm').valueAsNumber,
+      package: !$('#package').disabled && $('#package').checked,
+      bed: bedInputs.every((el) => !el.value && !el.validity.badInput)
+        ? null
+        : bedInputs.map((el) => el.valueAsNumber),
+    };
+  }
+  function preview() {
+    if (!report) return;
+    const visible = solo ? [focus] : [...retained].sort((a, b) => a - b);
+    $('#partScene').textContent = solo
+      ? '单独查看 · ' + name(focus)
+      : focus >= 0
+        ? '定位 · ' + name(focus)
+        : '部件预览';
+    $('#exitSolo').hidden = !solo;
+    for (const [i, row] of rows.entries()) {
+      row.container.classList.toggle('picked', i === focus);
+      row.locate.setAttribute('aria-pressed', String(i === focus && !solo));
+      row.isolate.setAttribute('aria-pressed', String(i === focus && solo));
+      row.isolate.title = i === focus && solo ? '返回组合' : '单独查看 ' + name(i);
+      row.isolate.setAttribute('aria-label', row.isolate.title);
+    }
+    if (!ready) return;
+    const key = [
+      pose,
+      focus,
+      solo,
+      riskMode,
+      riskMode ? riskSettings?.floor : null,
+      riskMode ? riskSettings?.scale : null,
+      ...visible,
+    ].join('|');
+    if (key !== lastView) {
+      viewer.parts(ids, visible, pose, riskMode ? -1 : focus, solo);
+      $('#overhang').setAttribute('aria-pressed', String(riskMode));
+      $('#riskNote').hidden = !riskMode;
+      if (riskMode) {
+        const stats = viewer.slope(riskSettings);
+        $('#riskLabel').textContent =
+          (solo ? '单件' : '') + '悬垂面积约 ' + stats.percent.toFixed(2) + '%';
+        $('#riskLabel').title =
+          '相对竖直面向下倾斜超过 45° 且中心高于底面 0.2 mm。仅作几何提示，请在切片中复核。';
+        $('#riskLabel').dataset.triangles = stats.triangles;
+      }
+      lastView = key;
+    }
+  }
+  function locate(id, isolate) {
+    if (!isolate) riskMode = false;
+    if (focus === id && solo === isolate) {
+      focus = -1;
+      solo = false;
+    } else {
+      focus = id;
+      solo = isolate;
+    }
+    preview();
+  }
+  function changeKeep(next) {
+    if (!next.size) {
+      setNote('#finishError', '至少保留一个部件。');
+      return;
+    }
+    retained = next;
+    focus = -1;
+    solo = false;
+    update();
+  }
+  function rowFor(p) {
+    const id = p.id,
+      container = document.createElement('div');
+    container.className = 'partRow';
+    const check = document.createElement('input'),
+      locateBtn = document.createElement('button'),
+      isolate = document.createElement('button');
+    check.type = 'checkbox';
+    check.setAttribute('aria-label', '保留' + name(id));
+    check.onchange = () => {
+      const next = new Set(retained);
+      if (check.checked) next.add(id);
+      else next.delete(id);
+      changeKeep(next);
+    };
+    locateBtn.type = isolate.type = 'button';
+    locateBtn.title = '在预览中高亮' + name(id);
+    locateBtn.className = 'locate';
+    locateBtn.onclick = () => locate(id, false);
+    const label = document.createElement('b'),
+      count = document.createElement('small'),
+      flag = document.createElement('span');
+    label.textContent = name(id);
+    count.textContent = fmt(p.triangles) + ' 面';
+    locateBtn.append(label, flag, count);
+    isolate.append(icon('scan-eye'));
+    isolate.className = 'isolate';
+    isolate.onclick = () => locate(id, true);
+    container.append(check, locateBtn, isolate);
+    return { container, check, locate: locateBtn, isolate, flag };
+  }
+  function diagnoses(selected, closed) {
+    $('#meshHealth').replaceChildren(
+      icon(closed ? 'circle-check' : 'circle-alert'),
+      closed ? '网格闭合' : '拓扑需检查',
+    );
+    $('#meshHealth').classList.toggle('issue', !closed);
+    $('#meshCount').textContent = fmt(selected.reduce((n, p) => n + p.triangles, 0)) + ' 三角面';
+    const stats = [
+      ['边界边', 'boundary_edges'],
+      ['非流形边', 'non_manifold_edges'],
+      ['方向异常边', 'inconsistent_edges'],
+      ['异常顶点', 'split_vertices'],
+      ['退化面', 'degenerate_faces'],
+      ['体积方向异常', null],
+    ];
+    const fields = [];
+    for (const [label, key] of stats) {
+      const a = document.createElement('dt'),
+        b = document.createElement('dd');
+      a.textContent = label;
+      const n = selected.reduce((n, p) => n + (key ? p[key] : Number(p.volume <= 0)), 0);
+      b.textContent = fmt(n);
+      b.className = n ? 'issue' : '';
+      fields.push(a, b);
+    }
+    $('#diagnosticFacts').replaceChildren(...fields);
+  }
+  function update() {
+    if (!report) return;
+    const { axis, mm, bed, keep } = values();
+    const selected = keep.map((i) => report.parts[i]);
+    const closed = selected.every((p) => p.closed);
+    const { result, gap, error, floor, scale } = measure(selected, pose, axis, mm);
+    riskSettings = closed && !error ? { pose, floor, scale } : null;
+    $('#overhang').disabled = !riskSettings;
+    if (!riskSettings) riskMode = false;
+    const main = selected[0];
+    const canReduce = main.triangles >= 100;
+    if (!canReduce) ratio = 100;
+    const estimate =
+      Math.round((main.triangles * ratio) / 100) +
+      selected.slice(1).reduce((n, p) => n + p.triangles, 0);
+    $('#estimate').textContent = (ratio === 100 ? '' : '约 ') + fmt(estimate) + ' 面';
+    $('#ratioNote').textContent = canReduce
+      ? '仅对「' + name(main.id) + '」减面。预览保留原始细节，生成后可对比。'
+      : '选中部件均不足 100 面，保留原有细节。';
+    for (const b of all('#ratio button')) {
+      const v = Number(b.dataset.value);
+      b.disabled = !canReduce && v !== 100;
+      b.setAttribute('aria-pressed', String(v === ratio));
+    }
+    for (const b of all('#pose button'))
+      b.setAttribute('aria-pressed', String(b.dataset.value === pose));
+    $('#keepCount').textContent = keep.length + ' / ' + rows.length;
+    $('#keepMain').hidden = $('#keepAll').hidden = rows.length === 1;
+    $('#keepMain').disabled = keep.length === 1 && keep[0] === 0;
+    $('#keepAll').disabled = keep.length === rows.length;
+    let floating = 0;
+    rows.forEach(({ container, check, locate, flag, isolate }, i) => {
+      const included = retained.has(i);
+      check.checked = included;
+      check.disabled = included && keep.length === 1;
+      container.classList.toggle('excluded', !included);
+      const p = report.parts[i];
+      const height = gap(p);
+      const airborne = included && !error && height > 0.01;
+      if (airborne) floating++;
+      locate.disabled = !included || !ready || rows.length === 1;
+      isolate.hidden = rows.length === 1 || !ready;
+      flag.textContent = !included
+        ? '已排除'
+        : !p.closed
+          ? '需检查'
+          : airborne
+            ? '悬空 ' + height.toFixed(1) + ' mm'
+            : '';
+      flag.title = airborne ? '此部件底部距组合最低点的距离' : '';
+    });
+    diagnoses(selected, closed);
+    $('#package').disabled = !closed;
+    $('#package').checked = closed && requestedPrint;
+    $('#publishList').textContent = closed && requestedPrint ? '含 3MF + STL' : 'BLEND + GLB';
+    $('#packageNote').textContent = !closed
+      ? '请先在 Blender 中修复异常，或排除异常部件。可单独生成模型。'
+      : $('#package').checked
+        ? '仅含几何。导入 Bambu Studio 后选择机型、耗材与支撑。'
+        : '仅保存 Blender 工程、带材质的 GLB 与检查报告。';
+    axes.forEach((a, i) => ($('#dim' + a).value = error ? '—' : result[i].toFixed(2)));
+    const invalidBed = bed && bed.some((v) => !Number.isFinite(v) || v < 1 || v > 5000);
+    const outside =
+      !error && bed && !invalidBed ? axes.filter((_, i) => result[i] > bed[i] + 0.001) : [];
+    $('#checkBed span').textContent = invalidBed
+      ? '待填完整'
+      : outside.length
+        ? '超出 ' + outside.join('、')
+        : bed && !error
+          ? '尺寸范围内'
+          : '可选';
+    $('#checkBed span').classList.toggle('issue', !!invalidBed || !!outside.length);
+    const warnings = [];
+    if (floating) warnings.push(floating + ' 个部件悬空，检查是否保留或添加支撑。');
+    if (outside.length) warnings.push(outside.join('、') + ' 超出可用空间，请缩小或调整方向。');
+    setNote('#partWarnings', warnings.join(' '));
+    $('#footprint').classList.toggle('issue', !!outside.length);
+    $('#footprint').title = warnings.join(' ') || '按全部保留部件计算，减面后以导出实测为准';
+    setNote(
+      '#finishError',
+      error || (invalidBed ? '请填写完整的可用空间（1 至 5000 mm），或全部清空。' : ''),
+    );
+    postingState();
+    preview();
+  }
+  function start(reportData, saved) {
+    report = reportData;
+    ids = decode(report.vertex_parts, report.vertices);
+    rows = report.parts.map(rowFor);
+    $('#partsList').replaceChildren(...rows.map((row) => row.container));
+    $('#partsList').scrollTop = 0;
+    form.reset();
+    const same = saved?.digest === report.digest;
+    retained = new Set(same ? saved.keep : report.parts.map((p) => p.id));
+    pose = same ? saved.pose : 'upright';
+    ratio = same ? saved.ratio : 100;
+    // Reopening a finished model starts at its physical size, never 2 Blender units.
+    const actual = job.result?.dimensions_mm;
+    $('#sizeMm').value = same ? saved.mm : actual ? Math.max(...actual) : 80;
+    $('#fitAxis').value = same ? saved.axis : 'max';
+    requestedPrint = same ? saved.package : true;
+    riskMode = false;
+    $('#riskNote').hidden = true;
+    $('#overhang').setAttribute('aria-pressed', 'false');
+    const bed = same ? saved.bed : job.finish?.bed;
+    $('#checkBed').open = !!bed;
+    if (bed) bedInputs.forEach((el, i) => (el.value = bed[i]));
+    $('#diagnosis').open = !report.closed;
+    focus = -1;
+    solo = false;
+    lastView = '';
+    $('#finishLoading').hidden = true;
+    $('#finishBody').hidden = false;
+    $('#finishSettings').scrollTop = 0;
+    $('#partWire').setAttribute('aria-pressed', 'false');
+    $('#overhang').hidden = $('#partHome').hidden = $('#partWire').hidden = true;
+    setNote('#benchMessage', '载入三维预览…');
+    update();
+  }
+  async function open(source, saved) {
+    if (dialog.open) return;
+    const revision = ++session;
+    job = source;
+    $('#finishName').textContent = job.title;
+    $('#finishLoading').textContent = '正在检查网格…';
+    $('#finishLoading').hidden = false;
+    $('#finishBody').hidden = true;
+    dialog.showModal();
+    try {
+      const data = await request('/api/jobs/' + job.id + '/inspect');
+      if (revision !== session) return;
+      start(data, saved);
+    } catch (e) {
+      if (revision === session) $('#finishLoading').textContent = e.message;
+      return;
+    }
+    try {
+      viewer ??= createViewer(host);
+      const model = await viewer.load(fileURL(job, 'model.glb'));
+      if (revision !== session || !model) return;
+      if (model.vertices !== report.vertices) throw new Error('网格已变化。');
+      ready = true;
+      $('#overhang').hidden = $('#partHome').hidden = $('#partWire').hidden = false;
+      setNote('#benchMessage');
+      update();
+    } catch (e) {
+      if (revision !== session) return;
+      console.warn(e);
+      ready = false;
+      viewer?.clear();
+      setNote('#benchMessage', '三维预览不可用，仍可通过部件列表修整。');
+    }
+  }
+  dialog.addEventListener('cancel', (e) => {
+    if (posting) e.preventDefault();
+  });
+  dialog.addEventListener('close', () => {
+    session++;
+    report = ids = undefined;
+    ready = false;
+    rows = [];
+    $('#partsList').replaceChildren();
+    viewer?.clear();
+  });
+  let down;
+  host.addEventListener('pointerdown', (e) => {
+    down = [e.clientX, e.clientY];
+  });
+  host.addEventListener('pointerup', (e) => {
+    if (!ready || !ids || solo || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4)
+      return;
+    const id = viewer.partAt(e);
+    locate(id, false);
+    if (id >= 0) rows[id].container.scrollIntoView({ block: 'nearest' });
+  });
+  $('#keepMain').onclick = () => changeKeep(new Set([0]));
+  $('#keepAll').onclick = () => changeKeep(new Set(report.parts.map((p) => p.id)));
+  $('#exitSolo').onclick = () => locate(focus, true);
+  $('#partHome').onclick = () => viewer?.home();
+  $('#underView').onclick = () => viewer.underside();
+  $('#overhang').onclick = () => {
+    riskMode = !riskMode;
+    if (!solo) focus = -1;
+    preview();
+    if (riskMode) viewer.underside();
+    else viewer.home();
+  };
+  $('#partWire').onclick = () => {
+    const b = $('#partWire'),
+      active = b.getAttribute('aria-pressed') !== 'true';
+    b.setAttribute('aria-pressed', String(active));
+    viewer?.wire(active);
+  };
+  for (const b of all('#ratio button'))
+    b.onclick = () => {
+      ratio = Number(b.dataset.value);
+      update();
+    };
+  for (const b of all('#pose button'))
+    b.onclick = () => {
+      pose = b.dataset.value;
+      update();
+    };
+  $('#package').oninput = () => {
+    requestedPrint = $('#package').checked;
+    update();
+  };
+  for (const field of [$('#fitAxis'), $('#sizeMm'), ...bedInputs]) field.oninput = update;
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!report || posting) return;
+    update();
+    if ($('#commitFinish').disabled) return;
+    posting = true;
+    postingState();
+    try {
+      const child = await request('/api/jobs/' + job.id + '/finish', values());
+      dialog.close();
+      select(child, false);
+    } catch (e) {
+      setNote('#finishError', e.message);
+    } finally {
+      posting = false;
+      postingState();
+      if (dialog.open) $('#commitFinish').disabled = false;
+    }
+  };
+
+  // Local, explicit hand-off only. A missing GUI never prevents file downloads.
+  function handoff(source, available) {
+    const j = source,
+      r = j.result;
+    $('#printThumb').src = fileURL(j, 'preview.png');
+    $('#printDims').textContent = dims(r.dimensions_mm);
+    $('#printStats').textContent = fmt(r.triangles) + ' 面 · ' + r.parts + ' 个部件 · 仅几何';
+    const notes = [];
+    setNote(
+      '#localSlope',
+      r.overhang?.triangles
+        ? '向下倾斜超过 45° 的面约占表面积 ' +
+            r.overhang.percent.toFixed(2) +
+            '%。请在切片中复核悬垂和桥接。'
+        : '',
+    );
+    if (r.fits === false) notes.push('实测尺寸超出填写的可用空间。');
+    if (r.floating) notes.push(r.floating + ' 个部件悬空，需检查支撑或分件摆放。');
+    setNote('#printWarning', notes.join(' '));
+    $('#printDownloads').replaceChildren(
+      ...['model.3mf', 'model.stl'].map((f) => {
+        const a = makeLink(j, f);
+        a.className = 'border';
+        a.textContent = '下载 ' + f.split('.')[1].toUpperCase();
+        a.prepend(icon('download'));
+        return a;
+      }),
+    );
+    const launch = $('#launchBambu');
+    launch.hidden = !available;
+    $('#handoffHint').textContent = available
+      ? '只启动本机切片软件，不会连接打印机或发送打印任务。'
+      : '未检测到本机 Bambu Studio。可下载文件，在装有切片软件的电脑上导入。';
+    launch.onclick = async () => {
+      launch.disabled = true;
+      try {
+        await request('/api/jobs/' + j.id + '/open-bambu', new FormData());
+        $('#handoff').close();
+        toast('已请求 Bambu Studio 打开 3MF。请检查机型与切片设置。');
+      } catch (e) {
+        $('#handoffHint').textContent = e.message;
+      } finally {
+        launch.disabled = false;
+      }
+    };
+    $('#handoff').showModal();
+  }
+  return { open, handoff };
+}

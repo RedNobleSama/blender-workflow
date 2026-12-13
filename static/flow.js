@@ -24,6 +24,8 @@ const titles = {
   reconstruct: '三维重建',
   mesh: '导入网格',
   blender: 'Blender 导出',
+  inspect: '网格检查',
+  print: '打印文件',
 };
 const icons = {
   generate: 'image',
@@ -32,6 +34,8 @@ const icons = {
   reconstruct: 'cuboid',
   mesh: 'file-box',
   blender: 'box',
+  inspect: 'scan-search',
+  print: 'printer',
 };
 const output = {
   generate: 'source.png',
@@ -40,8 +44,13 @@ const output = {
   reconstruct: 'raw.ply',
   mesh: 'raw.ply',
   blender: 'model.glb',
+  inspect: 'original.glb',
+  print: 'model.3mf',
 };
 const descriptions = {
+  inspect: '复核修整前的网格，检查保留部件、拓扑和输入文件。',
+  print:
+    '从已复核的模型写出毫米单位的 3MF 与 STL，只包含几何。请在 Bambu Studio 中确认机型、支撑和切片。',
   source: '读取参考图，校正方向并保存为 PNG。',
   generate: '将提示词交给 Stable Diffusion，生成单个物体的参考图。',
   cutout: '提取主体，移除背景，再将主体居中放在透明方形画布上。',
@@ -123,6 +132,8 @@ export function createFlow({
   busy,
   toast,
   makeLink,
+  finish,
+  handoff,
   sourceName,
   preview,
   adjust,
@@ -185,6 +196,8 @@ export function createFlow({
           reconstruct: '重建',
           mesh: '网格',
           blender: '导出',
+          inspect: '检查',
+          print: '打印文件',
         };
         text.append(
           create('b', 'nodeLong', stageName(j, s)),
@@ -205,13 +218,16 @@ export function createFlow({
         else mark.textContent = String(i + 1).padStart(2, '0');
         item.append(art, text, mark);
         if (state === 'running') item.append(create('span', 'subProgress'));
-        item.title = (!detail && has(j, output[s]) ? '预览' : '查看步骤') + ' · ' + stageName(j, s);
+        item.title =
+          (!detail && s !== 'print' && has(j, output[s]) ? '预览' : '查看步骤') +
+          ' · ' +
+          stageName(j, s);
         item.onclick = () => {
           if (detail) {
             following = false;
             selected = s;
             showDetail(true);
-          } else if (has(job, output[s])) preview(output[s]);
+          } else if (s !== 'print' && has(job, output[s])) preview(output[s]);
           else open(s);
         };
         host.append(item);
@@ -302,7 +318,7 @@ export function createFlow({
     $('#viewLog').hidden = state !== 'failed';
     if (state === 'failed') $('#viewLog').href = fileURL(j, 'run.log');
     const empty = !j.files.some((f) =>
-      ['raw.ply', 'model.glb', 'source.png', 'cutout.png', 'preview.png'].includes(f),
+      ['raw.ply', 'model.glb', 'original.glb', 'source.png', 'cutout.png', 'preview.png'].includes(f),
     );
     $('#stageWait').hidden = !empty || !valid(j);
     $('#stageWait').classList.toggle('processing', isActiveJob);
@@ -330,6 +346,7 @@ export function createFlow({
   }
   function chooseStage(j) {
     if (j.status === 'review') return 'cutout';
+    if (j.finish) return j.stage || j.stages[0];
     if (['failed', 'cancelled'].includes(j.status)) {
       if (has(j, 'raw.ply')) return j.options.mode === 'mesh' ? 'mesh' : 'reconstruct';
       if (has(j, 'cutout.png')) return 'cutout';
@@ -433,11 +450,41 @@ export function createFlow({
       return;
     }
     const show = has(j, output[s]);
-    if (show)
+    if (show && s !== 'print')
       action('previewStep', '预览这一步', () => {
         dialog.close();
         preview(output[s]);
       });
+    if (j.finish) {
+      const r = j.result;
+      foot.textContent = [
+        r?.floating ? r.floating + ' 个部件悬空，请检查支撑。' : '',
+        r?.fits === false ? '尺寸超出填写的可用空间。' : '',
+        s === 'print' ? '未检测薄壁、自交或实际切片效果。' : '每次修整保留原版本和文件。',
+      ].join('');
+      if (j.parent)
+        action(
+          'retryFinish',
+          '调整修整参数',
+          async () => {
+            const original = await request('/api/jobs/' + j.parent);
+            dialog.close();
+            await finish.open(original, j.finish);
+          },
+          !has(j, 'model.3mf'),
+        );
+      if (has(j, 'model.3mf'))
+        action(
+          'printFromFlow',
+          '导入 Bambu Studio',
+          () => {
+            dialog.close();
+            handoff(j);
+          },
+          true,
+        );
+      return;
+    }
     if (s === 'cutout' && show) {
       $('#branchSettings').hidden = false;
       if (j.mask_ready) action('editFromFlow', '编辑蒙版', edit);
@@ -447,6 +494,11 @@ export function createFlow({
     } else if ((s === 'generate' || s === 'source' || s === 'cutout') && has(j, 'source.png')) {
       action('prepareMask', has(j, 'cutout.png') ? '重新抠图并检查' : '提取主体并检查', localMask, true);
     } else if (['mesh', 'blender', 'reconstruct'].includes(s)) {
+      if (s === 'blender' && has(j, 'model.glb'))
+        action('finishFromFlow', '修整与打印', () => {
+          dialog.close();
+          finish.open(j);
+        });
       if (has(j, 'cutout.png'))
         action('goCutout', '从抠图重新建模', () => {
           selected = 'cutout';
@@ -495,6 +547,42 @@ export function createFlow({
       stats = j.stats || {},
       mesh = j.mesh || {};
     if (!valid(j)) return [];
+    if (j.finish) {
+      const r = j.result,
+        source = j.input_report,
+        settings = j.finish;
+      if (s === 'inspect')
+        return [
+          ['原版三角面', fmt(source?.triangles)],
+          ['保留部件', settings.keep.length + ' / ' + fmt(source?.parts)],
+          ['网格闭合', source ? (source.closed ? '是' : '否') : '待检查'],
+          [
+            '尺寸基准',
+            { max: '最长边', x: '宽度 X', y: '深度 Y', z: '高度 Z' }[settings.axis] +
+              ' ' +
+              settings.mm +
+              ' mm',
+          ],
+        ];
+      const measured = r?.dimensions_mm.map((v) => v.toFixed(2)).join(' × ');
+      const common = [
+        ['实测尺寸', measured ? measured + ' mm' : '待测量'],
+        ['三角面', fmt(r?.triangles)],
+      ];
+      if (s === 'print')
+        return [
+          ...common,
+          ['几何体积', r?.volume_cm3 != null ? r.volume_cm3.toFixed(2) + ' cm³' : null],
+          ['悬空部件', fmt(r?.floating)],
+          ['悬垂面积占比', r?.overhang ? r.overhang.percent.toFixed(2) + '%' : null],
+          ['空间校验', r?.fits == null ? '未指定' : r.fits ? '尺寸范围内' : '超出范围'],
+        ];
+      return [
+        ...common,
+        ['方向', { upright: '直立', back: '背放', side: '侧放', invert: '倒置' }[settings.pose]],
+        ['整体面数保留', r ? r.ratio + '%' : null],
+      ];
+    }
     if (s === 'generate')
       return [
         ['生图设备', sourceName(j)],
@@ -548,6 +636,8 @@ export function createFlow({
     let description = descriptions[s];
     if (s === 'blender' && j.options.mode === 'quick')
       description = '在 Blender 中沿抠图轮廓挤出厚度，生成带正面贴图的模型。';
+    if (s === 'blender' && j.finish)
+      description = '在 Blender 中保留选定部件、调整方向和尺寸，导出新版本并复核网格。';
     if (playing(j, s)) description = [statusText(j), counter(j.activity)].filter(Boolean).join(' · ');
     if ((j.status === 'failed' || j.status === 'cancelled') && j.stage === s)
       description = statusText(j);
@@ -561,7 +651,7 @@ export function createFlow({
     const picture = $('#detailPreview');
     picture.replaceChildren();
     picture.className = '';
-    picture.disabled = !has(j, output[s]);
+    picture.disabled = s === 'print' || !has(j, output[s]);
     showImage(j, s, picture);
     picture.onclick = () => {
       dialog.close();
@@ -569,11 +659,15 @@ export function createFlow({
     };
     facts($('#detailFacts'), stageFacts(j, s));
     const files =
-      s === 'blender'
-        ? ['model.blend', 'model.glb', 'preview.png']
-        : s === 'cutout'
-          ? ['cutout.png', 'mask.png']
-          : [output[s]];
+      s === 'print'
+        ? ['model.3mf', 'model.stl', 'mesh-report.json']
+        : s === 'inspect'
+          ? ['original.glb', 'recipe.json']
+          : s === 'blender'
+            ? ['model.blend', 'model.glb', 'preview.png', 'mesh-report.json']
+            : s === 'cutout'
+              ? ['cutout.png', 'mask.png']
+              : [output[s]];
     $('#detailFiles').replaceChildren(
       ...files
         .filter((f) => has(j, f) || (f === 'mask.png' && j.mask_ready))

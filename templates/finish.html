@@ -1,0 +1,100 @@
+<dialog id="finisher" aria-labelledby="finishTitle">
+  <div class="heading">
+    <h2 id="finishTitle">模型修整与打印</h2>
+    <span id="finishName"></span>
+    <span class="localOnly">{{ icon('cpu') }}本机处理</span>
+    <button class="plain close" aria-label="关闭修整">{{ icon('x') }}</button>
+  </div>
+  <div id="finishLoading" role="status">正在检查网格…</div>
+  <div id="finishBody" hidden>
+    <section id="bench" aria-label="部件预览">
+      <div class="stars" aria-hidden="true"></div>
+      <div id="partCanvas"></div>
+      <div class="sights" aria-hidden="true"><i></i><i></i></div>
+      <div class="benchTools">
+        <span class="projection"><i></i><span id="partScene">部件预览</span></span>
+        <button id="exitSolo" class="border" hidden>{{ icon('layers') }}返回组合</button>
+        <button id="overhang" class="border" aria-pressed="false" title="标出向下倾斜超过 45° 的表面">{{ icon('scan-search') }}悬垂</button>
+        <button id="partWire" class="square" aria-label="切换预览线框" title="线框" aria-pressed="false">{{ icon('waypoints') }}</button>
+        <button id="partHome" class="square" aria-label="重置预览视角" title="重置视角">{{ icon('focus') }}</button>
+      </div>
+      <div id="riskNote" hidden role="status"><i></i><span id="riskLabel"></span><button id="underView" title="从底部观察悬垂区">仰视</button></div>
+      <div id="benchMessage" role="status"></div>
+      <div id="footprint">
+        <span class="measureLabel">{{ icon('ruler') }}<span>成品预估</span></span>
+        {% for axis in 'XYZ' %}
+        <span><b>{{ axis }}</b><output id="dim{{ axis }}">—</output></span>
+        {% endfor %}
+        <small>mm</small>
+      </div>
+    </section>
+    <form id="finishForm">
+      <div id="finishSettings">
+        <section>
+          <div class="stepHead"><h3>{{ icon('component') }}保留部件 <small id="keepCount"></small></h3>
+            <button type="button" class="plain" id="keepMain">只留主体</button>
+            <button type="button" class="plain" id="keepAll">全选</button>
+          </div>
+          <div id="partsList"></div>
+          <details id="diagnosis">
+            <summary><span id="meshHealth"></span><span id="meshCount"></span>{{ icon('chevron-down') }}</summary>
+            <dl id="diagnosticFacts"></dl>
+          </details>
+        </section>
+        <section>
+          <div class="stepHead"><h3>{{ icon('move-3d') }}方向与尺寸</h3><span class="quiet">等比缩放 · 底面对齐</span></div>
+          <div class="choiceRow" id="pose" role="group" aria-label="摆放方向">
+            {% for p,label in [('upright','直立'),('back','背放'),('side','侧放'),('invert','倒置')] %}
+            <button type="button" data-value="{{ p }}">{{ label }}</button>
+            {% endfor %}
+          </div>
+          <div class="sizing">
+            <select id="fitAxis" aria-label="尺寸基准">
+              <option value="max">最长边</option><option value="x">宽度 X</option><option value="y">深度 Y</option><option value="z">高度 Z</option>
+            </select>
+            <label><input type="number" id="sizeMm" aria-label="目标尺寸，毫米" min="1" max="2000" step="any" required inputmode="decimal" value="80"><span>mm</span></label>
+          </div>
+        </section>
+        <section>
+          <div class="stepHead"><h3>{{ icon('waypoints') }}保留面数</h3><span id="estimate"></span></div>
+          <div class="choiceRow" id="ratio" role="group" aria-label="保留面数比例">
+            <button type="button" data-value="100">原始面数</button><button type="button" data-value="50">50%</button><button type="button" data-value="25">25%</button>
+          </div>
+          <div class="quiet" id="ratioNote">只对选中部件中面数最多的一个减面。预览保留原始细节。</div>
+        </section>
+        <section>
+          <label class="checkLine"><input type="checkbox" id="package" checked>{{ icon('printer') }}导出打印文件<span>3MF + STL</span></label>
+          <div class="quiet" id="packageNote">仅含几何。导入 Bambu Studio 后选择机型、耗材与支撑。</div>
+          <details id="checkBed">
+            <summary>{{ icon('box') }}校验可用空间<span>可选</span>{{ icon('chevron-down') }}</summary>
+            <div id="bedDims">
+              {% for axis in 'XYZ' %}
+              <label>{{ axis }}<input type="number" aria-label="可用空间 {{ axis }}，毫米" min="1" max="5000" step="any" placeholder="mm" inputmode="decimal"></label>
+              {% endfor %}
+            </div>
+            <div class="quiet">填写可用宽、深、高，留出支撑和裙边余量。清空即关闭检查。</div>
+          </details>
+          <p id="partWarnings" role="status" hidden></p>
+        </section>
+      </div>
+      <div id="finishFoot">
+        <div id="finishError" role="alert" hidden></div>
+        <div class="commitLine"><span>保留原版<br><small id="publishList">BLEND + GLB</small></span><button type="submit" id="commitFinish" class="dark">{{ icon('git-branch') }}生成新版本{{ icon('arrow-right') }}</button></div>
+      </div>
+    </form>
+  </div>
+</dialog>
+<dialog id="handoff" aria-labelledby="handoffTitle">
+  <div class="heading"><h2 id="handoffTitle">导入 Bambu Studio</h2><button class="plain close" aria-label="关闭打印准备">{{ icon('x') }}</button></div>
+  <div class="handoffCard"><img id="printThumb" alt=""><div><strong id="printDims"></strong><small id="printStats"></small></div></div>
+  <div id="localSlope" hidden></div>
+  <p id="printWarning" role="status" hidden></p>
+  <ol>
+    <li>打开 3MF 或 STL，选择实际的拓竹机型、喷嘴和耗材。</li>
+    <li>核对尺寸与放置方向，检查薄壁、悬空、支撑和热床边界。</li>
+    <li>切片后逐层预览，确认无误再由你发起打印。</li>
+  </ol>
+  <div id="printDownloads"></div>
+  <button id="launchBambu" class="dark">{{ icon('arrow-up-right') }}用 Bambu Studio 打开 3MF</button>
+  <p id="handoffHint" role="status"></p>
+</dialog>
