@@ -1,0 +1,1384 @@
+/* Stage graph, measurements and review controls. */
+.reviewSwitch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--dim);
+  cursor: pointer;
+  position: relative;
+}
+.reviewSwitch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.reviewSwitch i {
+  width: 29px;
+  height: 16px;
+  border: 1px solid #465978;
+  background: #1d2c43;
+  border-radius: 30px;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  transition: background-color 0.16s;
+}
+.reviewSwitch i::before {
+  content: '';
+  background: #a9bbd4;
+  border-radius: 100%;
+  height: 10px;
+  width: 10px;
+  transition: transform 0.18s;
+}
+.reviewSwitch :checked + i {
+  background: #145458;
+  border-color: #32bcb8;
+}
+.reviewSwitch :checked + i::before {
+  transform: translateX(13px);
+  background: var(--cyan);
+  box-shadow: 0 0 6px #4af5eb66;
+}
+.reviewSwitch:has(:checked),
+.reviewSwitch:hover {
+  color: var(--cyan);
+}
+.reviewSwitch :focus-visible + i {
+  outline: 2px solid var(--cyan);
+  outline-offset: 3px;
+}
+#reconstruction:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+#stageWait {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 19px;
+  pointer-events: none;
+  font-size: 15px;
+  letter-spacing: 0.5px;
+  color: #c5d9f1;
+}
+.pulseOrb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(74px, 14vh, 140px);
+  aspect-ratio: 1;
+  background: radial-gradient(closest-side, #12718345, transparent);
+  border-radius: 50%;
+  border: 1px dashed #467799;
+  color: var(--cyan);
+}
+.pulseOrb .icon {
+  width: 36%;
+  height: 36%;
+  filter: drop-shadow(0 0 8px #38ffe756);
+  stroke-width: 1.5;
+}
+.pulseOrb::before,
+.pulseOrb::after {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border: 2px solid transparent;
+  border-left-color: var(--cyan);
+  border-right-color: #926ef7;
+  border-radius: 50%;
+}
+.pulseOrb::after {
+  inset: 16px;
+  border-width: 1px;
+  border-color: #367192;
+  border-top-color: transparent;
+}
+.processing .pulseOrb::before {
+  animation: rotate 3.1s linear infinite;
+}
+.processing .pulseOrb::after {
+  animation: rotate 5.4s linear infinite reverse;
+}
+#stillTools {
+  display: flex;
+  gap: 9px;
+  position: absolute;
+  bottom: 15px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+#stillTools button {
+  background: #142237f5;
+  border-color: #37647a;
+}
+#workspace:has(#stillTools:not([hidden])) #still {
+  padding-bottom: 72px;
+}
+#workspace.showRaw .projection i {
+  background: var(--violet);
+}
+#workspace.showRaw .projection {
+  color: #ccbcff;
+}
+#flow {
+  --fc: var(--cyan);
+  position: relative;
+  flex: none;
+  padding: 11px var(--s) 16px;
+  border-top: 1px solid #2b3c54;
+  background: linear-gradient(110deg, #0d192b, #0d1526 74%, #0e1728);
+  box-shadow: 0 -4px 25px #03091913;
+}
+#flow[data-state='failed'] {
+  --fc: var(--warn);
+}
+#flow[data-state='cancelled'],
+#flow[data-state='ready'] {
+  --fc: var(--dim);
+}
+#flow[data-state='review'] {
+  --fc: #cbb0ff;
+}
+.flowTop {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  min-height: 28px;
+}
+.flowTop h2 {
+  gap: 8px;
+  font-size: 14px;
+  letter-spacing: 0.4px;
+  flex: none;
+}
+.flowTop h2 .icon {
+  color: var(--cyan);
+  width: 18px;
+  height: 18px;
+}
+#flowState {
+  font-size: 12px;
+  color: var(--fc);
+  font-weight: 500;
+  flex: none;
+}
+#stepCount {
+  color: var(--dim);
+  font: 12px var(--mono);
+  margin-left: -8px;
+  white-space: nowrap;
+}
+.meter {
+  position: relative;
+  height: 5px;
+  min-width: 28px;
+  border-radius: 5px;
+  background: #23324b;
+  box-shadow: inset 0 1px 3px #06162385;
+  isolation: isolate;
+}
+.flowTop .meter {
+  flex: 1;
+}
+.meter i {
+  display: block;
+  width: var(--pct, 0%);
+  height: 100%;
+  position: relative;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #209dbe, #3debd8 85%, #81f7ee);
+  box-shadow: 0 0 9px #40e0dd35;
+  transition: width 0.32s ease;
+}
+.meter i::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: repeating-linear-gradient(110deg, #0b2c3b33 0 1.4px, transparent 1.5px 6px);
+}
+.meter.uncertain::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent 0%, #d9fffb93 55%, transparent 100%) no-repeat 0 0/30%
+    100%;
+  animation: shimmer 2s linear infinite;
+}
+@keyframes shimmer {
+  from {
+    background-position: -45% 0;
+  }
+  to {
+    background-position: 145% 0;
+  }
+}
+#flow[data-state='failed'] .meter i {
+  background: linear-gradient(90deg, #ca6352, #ffa38f);
+}
+#flow[data-state='review'] .meter i {
+  background: linear-gradient(90deg, #547bfe, #c2abff);
+}
+#flow[data-state='cancelled'] .meter i {
+  background: #7284a0;
+  box-shadow: none;
+}
+#percent {
+  color: var(--fc);
+  font: 600 14px var(--mono);
+  min-width: 3.5ch;
+  text-align: end;
+}
+#flowDetails {
+  gap: 2px;
+  font-size: 12px;
+  padding: 0 0 0 14px;
+  border-left: 1px solid #2d405b;
+  border-radius: 0;
+}
+#flowDetails .icon {
+  width: 14px;
+}
+#foldFlow {
+  padding: 4px;
+  margin-left: -12px;
+}
+#foldFlow[aria-expanded='false'] {
+  transform: rotate(180deg);
+}
+#flow:has(#flowNodes[hidden]) {
+  padding-block: 7px;
+}
+.nodeTrack {
+  display: flex;
+  align-items: center;
+  --link: clamp(24px, 3.25cqw, 55px);
+  --art: 36px;
+  --height: 62px;
+  --gap: 11px;
+  --inset: 12px;
+}
+#flowNodes {
+  margin-top: 10px;
+}
+.flowNode {
+  --outline: #2a3a53;
+  flex: 1;
+  min-width: 0;
+  height: var(--height);
+  justify-content: flex-start;
+  position: relative;
+  border-radius: 8px;
+  padding: 0 var(--inset);
+  gap: var(--gap);
+  text-align: left;
+  background: #111c2f;
+  border: 1px solid var(--outline);
+  color: #a2b2cb;
+}
+.flowNode[data-status='done'],
+.flowNode[data-status='reused'] {
+  color: #e3edfa;
+  background: linear-gradient(115deg, #15243a 0, #121e32 85%);
+  --outline: #30475f;
+}
+.flowNode[data-status='running'],
+.flowNode[aria-pressed='true'] {
+  background: linear-gradient(115deg, #103744, #102333);
+  --outline: #22caca;
+  color: #92fff7;
+  box-shadow:
+    inset 0 1px 0 #63fff01f,
+    0 0 14px #12eee50c;
+}
+.flowNode[data-status='running']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(115deg, transparent, #53efe014, transparent) no-repeat 0 0/65% 100%;
+  animation: shimmer 2.4s linear infinite;
+  pointer-events: none;
+}
+.flowNode[data-status='failed'] {
+  --outline: #974d55;
+  background: #2a1b2a;
+  color: var(--warn);
+}
+.flowNode[data-status='paused'] {
+  --outline: #765bad;
+  background: #211e39;
+  color: #d6c7ff;
+}
+.flowNode:hover {
+  --outline: #46bad0;
+  color: white;
+  background-color: #1f3145;
+  box-shadow: 0 0 15px #6addff16;
+  filter: brightness(1.1);
+}
+.nodeIcon {
+  border-radius: 5px;
+  width: var(--art);
+  height: var(--art);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #0b1629;
+  color: #8eb2d5;
+  flex: none;
+}
+.nodeIcon > .icon {
+  width: 59%;
+  height: 59%;
+  stroke-width: 1.65;
+}
+.nodeIcon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  min-width: 0;
+  min-height: 0;
+}
+.nodeIcon .wireCube {
+  object-fit: contain;
+  width: 94%;
+  height: 94%;
+  filter: drop-shadow(0 0 5px #41ffea44);
+}
+.flowNode[data-stage='reconstruct'] .nodeIcon,
+.flowNode[data-stage='mesh'] .nodeIcon {
+  background: none;
+}
+.checkedBg,
+#paintSurface {
+  background: repeating-conic-gradient(#162238 0 25%, #22334d 0 50%) center/14px 14px;
+}
+.nodeText {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.nodeText b,
+.nodeText small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.nodeText b {
+  font-size: 13px;
+  letter-spacing: 0.1px;
+  font-weight: 550;
+}
+.nodeTime {
+  font: 11px var(--mono);
+  color: #99acc7;
+}
+.nodeState {
+  margin-left: auto;
+  align-self: center;
+  font: 12px var(--mono);
+  color: #7587a5;
+}
+.nodeState .icon {
+  width: 16px;
+  height: 16px;
+}
+[data-status='done'] > .nodeState {
+  color: var(--mint);
+}
+[data-status='reused'] > .nodeState,
+[data-status='paused'] > .nodeState {
+  color: var(--violet);
+}
+[data-status='running'] > .nodeState {
+  color: var(--cyan);
+  animation: rotate 1s linear infinite;
+}
+[data-status='failed'] > .nodeState {
+  color: var(--warn);
+}
+.nodeLink {
+  position: relative;
+  height: 1px;
+  width: var(--link);
+  flex: none;
+  color: #3b4b65;
+  background: currentColor;
+  isolation: auto;
+  z-index: 1;
+  pointer-events: none;
+}
+.nodeLink:is([data-from='reused'], [data-from='done']) {
+  color: #369fa7;
+}
+.nodeLink::before,
+.nodeLink::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 2px #0b1a29;
+}
+.nodeLink::before {
+  left: -2px;
+}
+.nodeLink::after {
+  right: -2px;
+}
+.nodeLink i {
+  position: absolute;
+  top: -3px;
+  left: calc(50% - 4px);
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-top: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  background: #0d1728;
+}
+#progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 0 10px;
+  margin: 0 0 6px;
+  border-bottom: 1px solid #21304a;
+}
+#liveMessage {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  flex: 1;
+  min-width: 0;
+  color: #e2ecfd;
+  line-height: 1.5;
+}
+#activityText {
+  overflow-wrap: anywhere;
+  max-height: 4.5em;
+  overflow-y: auto;
+}
+#activityUnits,
+#elapsed {
+  font: 12px var(--mono);
+  white-space: nowrap;
+}
+#activityUnits {
+  color: var(--cyan);
+}
+#elapsed {
+  color: var(--dim);
+}
+#progress button {
+  height: 31px;
+  font-size: 12px;
+  padding-inline: 12px;
+  gap: 6px;
+}
+#progress .icon {
+  width: 14px;
+  height: 14px;
+}
+#stopJob {
+  color: #f1b4a8;
+  background: #2b1e2b;
+  border-color: #633843;
+}
+#stopJob:hover {
+  background: #452635;
+  border-color: #a35362;
+}
+#flow[data-state='failed'] #activityText {
+  color: #ffafa0;
+}
+#flow[data-state='review'] #activityText {
+  color: #d9ccff;
+}
+#liveMessage::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: var(--fc);
+  box-shadow: 0 0 9px var(--fc);
+  border-radius: 50%;
+  flex: none;
+}
+#viewLog {
+  color: var(--cyan);
+}
+
+.nodeShort {
+  display: none;
+}
+/* Expanded step inspector and per-step actions. */
+#flowDialog,
+#maskEditor {
+  width: min(858px, calc(100vw - 32px));
+  padding: 23px 26px 21px;
+  container-type: inline-size;
+}
+#flowDialog > .heading,
+#maskEditor > .heading {
+  margin-bottom: 15px;
+  justify-content: flex-start;
+}
+#flowDialog > .heading .close,
+#maskEditor > .heading .close {
+  margin-left: auto;
+}
+#parentJob {
+  color: var(--cyan);
+  font-size: 12px;
+}
+.dialogSummary {
+  display: flex;
+  gap: 15px;
+  align-items: center;
+}
+#flowTask {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  color: #d1dbef;
+}
+#detailStatus {
+  margin-left: auto;
+  flex: none;
+  color: var(--cyan);
+  font: 500 13px var(--mono);
+}
+#detailMeter {
+  margin: 12px 0 18px;
+}
+#detailNodes {
+  --link: 26px;
+  --inset: 10px;
+  --gap: 9px;
+  --art: 33px;
+}
+.inspector {
+  display: flex;
+  gap: 22px;
+  align-items: center;
+  padding: 17px 18px;
+  margin: 19px 0 0;
+  background: #0a1322b3;
+  border: 1px solid #263a50;
+  border-radius: 9px;
+}
+#detailPreview {
+  background-color: #101b2d;
+  border-radius: 7px;
+  border: 1px solid #2b4157;
+  align-self: center;
+  flex: none;
+  width: 134px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  transition: border-color 0.2s;
+  opacity: 1;
+}
+#detailPreview:hover:not(:disabled) {
+  border-color: var(--cyan);
+}
+#detailPreview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+#detailPreview img.wireCube {
+  width: 68%;
+}
+#detailPreview .icon {
+  width: 38%;
+  height: 38%;
+  color: var(--low);
+  stroke-width: 1.3;
+}
+.inspectorBody {
+  flex: 1;
+  min-width: 0;
+}
+#flowDialog h3 {
+  font-size: 15px;
+  line-height: 1.5;
+  margin: 0;
+  font-weight: 600;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+#flowDialog h3 .icon {
+  color: var(--cyan);
+}
+#detailTime,
+#maskSize {
+  color: var(--dim);
+  font: 12px var(--mono);
+  white-space: nowrap;
+}
+#flowDialog p {
+  font-size: 13px;
+  line-height: 1.65;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+#detailInfo {
+  color: var(--dim);
+}
+#detailFacts,
+#qualityStats {
+  display: flex;
+  gap: 10px 25px;
+  flex-wrap: wrap;
+  margin: 12px 0 0;
+}
+#detailFacts div,
+#qualityStats div {
+  display: grid;
+  gap: 3px;
+}
+#flowDialog dt {
+  color: #8da1bd;
+  font-size: 12px;
+}
+#flowDialog dd {
+  font: 13px/1.4 var(--mono);
+  color: #e4f4ff;
+}
+#detailFiles {
+  display: flex;
+  align-items: center;
+  gap: 8px 18px;
+  margin: 12px 0 0;
+  flex-wrap: wrap;
+}
+#detailFiles a {
+  font: 12px var(--mono);
+  gap: 5px;
+  color: #74ddd9;
+}
+#detailFiles a:hover {
+  color: #c8fff9;
+}
+#detailFiles .icon {
+  width: 14px;
+  height: 14px;
+}
+#quality {
+  margin-top: 18px;
+  padding: 0 2px;
+}
+#qualityStats {
+  gap: 9px 18px;
+  justify-content: space-between;
+}
+#flowDialog #qualityHint {
+  font-size: 12px;
+  color: var(--dim);
+  margin-top: 11px;
+}
+#branchSettings {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 17px;
+}
+#branchSettings label {
+  font-size: 13px;
+  display: grid;
+  gap: 6px;
+  color: var(--dim);
+}
+#branchSettings select {
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  height: 37px;
+}
+#branchSettings #uploadNotice {
+  color: #cabcff;
+  grid-column: 1/-1;
+  margin: 0;
+  font-size: 12px;
+}
+.flowButtons {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+.flowButtons:empty {
+  display: none;
+}
+#flowDialog .flowFoot {
+  margin: 15px 0 0;
+  font-size: 12px;
+  color: var(--low);
+  border-top: 1px solid #25354b;
+  padding-top: 12px;
+}
+#flowError,
+#maskError {
+  color: var(--warn);
+  font-size: 13px;
+  margin: 13px 0 0;
+}
+#maskEditor {
+  width: min(810px, calc(100vw - 32px));
+}
+#paintTools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#paintTools .divider {
+  margin: 0 3px;
+}
+#paintTools button {
+  height: 34px;
+  font-size: 13px;
+}
+#paintTools .square {
+  width: 34px;
+}
+#paintTools button[aria-pressed='true'] {
+  border-color: #2aa6ac;
+  color: var(--cyan);
+  background-color: #113441;
+}
+#paintTools #showOriginal {
+  margin-left: auto;
+}
+#paintSurface {
+  --room: clamp(185px, 100dvh - 308px, 544px);
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #304960;
+  position: relative;
+  margin-top: 14px;
+  height: var(--room);
+  background-size: 26px 26px;
+}
+#paint {
+  display: block;
+  cursor: none;
+  touch-action: none;
+  user-select: none;
+  width: min(100%, calc((var(--room) - 2px) * var(--ratio)));
+  height: auto;
+}
+#paint.comparing {
+  cursor: default;
+}
+#brushCursor {
+  pointer-events: none;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1.5px solid #fcf4ea;
+  box-shadow:
+    0 0 0 1px #121c2ac9,
+    inset 0 0 0 1px #121c2ac9;
+  background: #f6745136;
+}
+#brushCursor.positive {
+  background: #48ffe947;
+}
+#maskOptions {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  margin-top: 15px;
+}
+#maskOptions label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: #c3d2e9;
+  white-space: nowrap;
+}
+#maskOptions input {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  cursor: pointer;
+  accent-color: var(--cyan);
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  border: none;
+  height: 24px;
+}
+#maskOptions output {
+  font: 13px var(--mono);
+  min-width: 47px;
+  text-align: right;
+  color: var(--cyan);
+}
+#maskEditor .flowButtons small {
+  margin-right: auto;
+  color: var(--dim);
+}
+@media (min-width: 801px) and (max-height: 810px) {
+  #flow {
+    padding-block: 7px 11px;
+  }
+  #flowNodes {
+    margin-top: 6px;
+    --height: 53px;
+    --art: 32px;
+  }
+  #progress {
+    padding-bottom: 7px;
+    margin-bottom: 4px;
+  }
+  .flowTop {
+    min-height: 25px;
+  }
+}
+@media (min-width: 801px) and (max-height: 650px) {
+  #flow {
+    padding-block: 4px 8px;
+  }
+  #flowNodes {
+    margin-top: 4px;
+    --height: 45px;
+    --art: 29px;
+  }
+  .nodeText {
+    gap: 1px;
+  }
+  #progress {
+    padding-bottom: 4px;
+    margin-bottom: 2px;
+  }
+  #workspace:not(:fullscreen) #still {
+    padding-block: 66px 24px;
+  }
+  #workspace:not(:fullscreen):has(#stillTools:not([hidden])) #still {
+    padding-bottom: 59px;
+  }
+  #workspace:not(:fullscreen) #stillTools {
+    bottom: 7px;
+  }
+  #workspace:not(:fullscreen) #stillTools button {
+    height: 32px;
+  }
+  #workspace:not(:fullscreen) .hologram {
+    width: min(125px, 21vh);
+  }
+}
+@container (max-width:870px) {
+  #flow {
+    padding-inline: 16px;
+  }
+  #flowNodes,
+  #detailNodes {
+    --link: 24px;
+    --inset: 9px;
+    --art: 31px;
+    --gap: 8px;
+  }
+  .nodeState .icon {
+    width: 14px;
+    height: 14px;
+  }
+  .nodeText b {
+    font-size: 12px;
+  }
+}
+@container (max-width:727px) {
+  #flowNodes,
+  #detailNodes {
+    --link: 21px;
+    --inset: 8px;
+    --art: 28px;
+    --gap: 7px;
+  }
+  .flowTop {
+    gap: 11px;
+  }
+  #stepCount {
+    margin-left: -5px;
+  }
+  #foldFlow {
+    margin-left: -9px;
+  }
+  .nodeTrack[data-count='4'] .nodeState {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    font-size: 10px;
+  }
+  .nodeTrack[data-count='4'] .nodeState .icon {
+    width: 12px;
+    height: 12px;
+  }
+  .nodeTime {
+    font-size: 10px;
+  }
+  .nodeTrack[data-count='4'] .nodeLong {
+    display: none;
+  }
+  .nodeTrack[data-count='4'] .nodeShort {
+    display: block;
+  }
+  #detailPreview {
+    width: 114px;
+  }
+  .inspector {
+    gap: 15px;
+    padding: 15px;
+  }
+}
+@container (max-width:588px) {
+  #flow {
+    padding: 8px 13px 12px;
+  }
+  #flowNodes,
+  #detailNodes {
+    --link: 18px;
+    --art: 23px;
+    --height: 73px;
+    --gap: 3px;
+    --inset: 4px;
+  }
+  .flowNode {
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+  }
+  .nodeText {
+    gap: 0;
+    width: 100%;
+  }
+  .nodeTrack .nodeLong {
+    display: none;
+  }
+  .nodeTrack .nodeShort {
+    display: block;
+  }
+  .nodeTrack .nodeState,
+  .nodeTrack[data-count='4'] .nodeState {
+    position: absolute;
+    right: 5px;
+    top: 5px;
+    bottom: auto;
+    font-size: 10px;
+  }
+  .nodeState .icon {
+    width: 12px;
+    height: 12px;
+  }
+  .nodeLink i {
+    width: 6px;
+    height: 6px;
+    top: -2px;
+    left: calc(50% - 3px);
+  }
+  .nodeLink::before,
+  .nodeLink::after {
+    box-shadow: none;
+    width: 4px;
+    height: 4px;
+    top: -1.5px;
+  }
+  .nodeTime {
+    font-size: 10px;
+    min-height: 14px;
+    line-height: 1.4;
+  }
+  #flowNodes {
+    margin-top: 5px;
+  }
+  .flowTop h2 {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .flowTop h2 .icon {
+    width: 16px;
+    height: 16px;
+  }
+  #flowState {
+    font-size: 12px;
+  }
+  #percent {
+    font-size: 12px;
+  }
+  #flowDetails {
+    padding-left: 9px;
+  }
+  #stepCount {
+    display: none;
+  }
+  #progress {
+    gap: 8px;
+    padding-bottom: 8px;
+    margin-bottom: 5px;
+  }
+  #progress button {
+    font-size: 12px;
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  #liveMessage {
+    font-size: 12px;
+    gap: 4px;
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  #liveMessage::before {
+    display: none;
+  }
+  #elapsed {
+    font-size: 11px;
+  }
+  .inspector {
+    position: relative;
+    display: block;
+    min-height: 108px;
+  }
+  #detailPreview {
+    position: absolute;
+    left: 13px;
+    top: 14px;
+    width: 76px;
+    height: 76px;
+  }
+  .inspectorBody .heading,
+  #detailInfo {
+    margin-left: 89px !important;
+  }
+  .inspectorBody .heading {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  #flowDialog h3 {
+    font-size: 14px;
+  }
+  #detailTime {
+    font-size: 11px;
+  }
+  #flowDialog p {
+    font-size: 12px;
+  }
+  #detailFacts {
+    margin-top: 10px;
+    gap: 9px 15px;
+  }
+  .inspectorBody #detailInfo {
+    min-height: 46px;
+  }
+  #detailFiles {
+    gap: 7px 12px;
+  }
+  #detailFiles a,
+  #flowDialog dd {
+    font-size: 11px;
+  }
+  #detailFiles .icon {
+    width: 12px;
+  }
+  #qualityStats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #branchSettings {
+    gap: 9px;
+    grid-template-columns: 1fr 1fr;
+  }
+  #branchSettings label:first-child {
+    grid-column: 1/-1;
+  }
+  #branchSettings label {
+    font-size: 12px;
+  }
+  .flowButtons {
+    gap: 7px;
+    justify-content: flex-end;
+  }
+  .flowButtons button {
+    padding-inline: 10px;
+    font-size: 12px;
+    height: 35px;
+  }
+  #maskOptions {
+    flex-direction: column;
+    gap: 7px;
+    align-items: stretch;
+  }
+  #maskOptions label {
+    font-size: 12px;
+  }
+  #paintTools button {
+    padding-inline: 8px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  #paintTools .divider {
+    display: none;
+  }
+  #paintTools #showOriginal {
+    margin-left: 0;
+  }
+  #maskEditor .flowButtons small {
+    flex-basis: 100%;
+  }
+}
+@container (max-width:455px) {
+  .flowTop {
+    gap: 8px;
+  }
+  #flowNodes,
+  #detailNodes {
+    --link: 15px;
+  }
+  #flowDetails {
+    padding: 0;
+    border: 0;
+  }
+  #flowDetails .icon {
+    display: none;
+  }
+  #foldFlow {
+    margin-left: -5px;
+    padding: 3px;
+  }
+  #progress #reviewEdit .icon,
+  #progress #takeNext .icon {
+    display: none;
+  }
+  #progress #viewLog {
+    display: none;
+  }
+  #flow[data-state='failed'] #activityText {
+    max-height: 6em;
+  }
+  #flow[data-state='review'] #liveMessage {
+    max-width: 9em;
+  }
+  #flow[data-state='review'] #reviewEdit {
+    margin-left: auto;
+  }
+  #paintTools .icon {
+    width: 14px;
+    height: 14px;
+  }
+  #paintTools #resetMask .icon {
+    display: none;
+  }
+  #paintTools {
+    gap: 5px;
+  }
+}
+@container (max-width:370px) {
+  .flowTop h2 .icon {
+    display: none;
+  }
+  #flow {
+    padding-inline: 10px;
+  }
+  #flowNodes,
+  #detailNodes {
+    --art: 21px;
+    --link: 13px;
+  }
+  .nodeTrack[data-count='4'] .nodeState {
+    top: 4px;
+    right: 3px;
+  }
+  .nodeTrack[data-count='4'] .nodeState .icon {
+    width: 10px;
+    height: 10px;
+  }
+  .nodeLink i {
+    width: 5px;
+    height: 5px;
+    top: -2px;
+  }
+  #flowDialog .inspector {
+    padding: 11px;
+  }
+  #detailPreview {
+    width: 64px;
+    height: 64px;
+    left: 11px;
+    top: 12px;
+  }
+  .inspectorBody .heading,
+  #detailInfo {
+    margin-left: 76px !important;
+  }
+  .nodeText b {
+    font-size: 11px;
+  }
+  #qualityStats {
+    gap: 8px 5px;
+  }
+  #flowDialog dt {
+    font-size: 11px;
+  }
+}
+@media (max-width: 625px) {
+  #flowDialog,
+  #maskEditor {
+    padding: 16px 15px;
+    width: calc(100vw - 20px);
+    max-height: calc(100dvh - 22px);
+  }
+  #paintSurface {
+    --room: clamp(160px, 100dvh - 393px, 430px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .meter.uncertain::after,
+  .flowNode[data-status='running']::after {
+    display: none;
+  }
+}
+
+/* Keep all live tasks visible when switching between versions. */
+#queueSummary {
+  color: var(--cyan);
+  font-size: 12px;
+  margin-right: auto;
+  margin-left: 5px;
+}
+.record {
+  flex: none;
+}
+.record span {
+  flex: 1;
+}
+.record em {
+  display: block;
+  font-size: 12px;
+  color: var(--low);
+  margin-top: 6px;
+  font-style: normal;
+}
+.record:is([data-status='running'], [data-status='queued']) em {
+  color: var(--cyan);
+}
+.record[data-status='review'] em {
+  color: #ceb5fd;
+}
+.record[data-status='failed'] em {
+  color: var(--warn);
+}
+.record progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin: 6px 0;
+  border: none;
+  accent-color: var(--cyan);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.record progress::-webkit-progress-bar {
+  background: #263952;
+}
+.record progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #148cb6, #4df2dd);
+}
+
+/* The live node has its own measured progress, separate from the overall bar. */
+.subProgress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  background: var(--cyan);
+  height: 2px;
+  max-width: 100%;
+  border-radius: 3px;
+  box-shadow: 0 0 10px #4af5eb90;
+  transition: width 0.22s;
+}
+#flow[data-state='running'] [data-status='done'][aria-pressed='true'] {
+  --outline: #6589ac;
+  background: #182a42;
+  color: #d8eaff;
+}
+#still figure {
+  margin: 0;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 10px;
+}
+#still #pairedSource img {
+  background: none;
+}
+#still.paired {
+  padding-inline: 5%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 2.6%;
+}
+#still.paired img {
+  max-height: calc(100% - 32px);
+  min-height: 0;
+}
+#still figcaption {
+  font-size: 12px;
+  color: #b4c5dd;
+}
+#stillTools button:is(:hover, [aria-pressed='true']) {
+  color: var(--cyan);
+  border-color: #31c0be;
+}
+#paintSurface[data-background='light'] {
+  background: #f0f3fa;
+}
+#paintSurface[data-background='dark'] {
+  background: #11151c;
+}
+@container (max-width:480px) {
+  #stillTools {
+    bottom: 14px;
+  }
+  #stillTools button {
+    height: 32px;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+  #still.paired {
+    padding-inline: 8px;
+    gap: 9px;
+  }
+}

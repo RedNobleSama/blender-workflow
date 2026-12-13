@@ -1,0 +1,211 @@
+# Forma · 造物工坊 v0.2
+
+把中文或英文描述、单张图片或带顶点色的网格变为可编辑的 Blender 工程。可以全程本机运行，也可以把 Stable Diffusion 生图、TripoSR 重建交给 Colab。Blender 整理、渲染和导出在本机完成。
+
+| 可用条件 | 推荐入口 | 如何拿到模型 |
+| --- | --- | --- |
+| 本机有 Blender，想使用 Colab GPU | [独立 3D 笔记本](colab/Generate_3D.ipynb) | 在笔记本中生图或上传图片，重建后下载 ZIP，回到 [工作台](http://127.0.0.1:8765/) 点「导入网格」 |
+| 已有 Forma ZIP 或彩色 PLY | 工作台右上角「导入网格」 | 直接在 Blender 生成工程和 GLB，无需模型推理 |
+| 已有可用 H3 算力端 | [H3 联动笔记本](colab/H3_Forma.ipynb) | 在工作台独立选择生图和重建位置，结果自动回传 |
+| 全程在本机运行 | 「本地 CPU」或「参考图片」 | 保持「重建位置」为本机 CPU |
+
+## 打开造物工坊
+
+如果服务已经启动，直接打开 [Forma · 造物工坊](http://127.0.0.1:8765/)。重新启动可在终端执行以下命令。
+
+```bash
+cd ~/Projects/blender-workflow
+./studio
+```
+
+服务只监听本机。终端运行时用 Ctrl+C 停止。若使用本次交付时的临时用户服务，可用 `systemctl --user stop blender-workflow.service` 停止。服务没有设置为开机自启。若要换端口，运行 `./studio serve --port 8766`。
+
+1. 在「本地 CPU」或「Colab GPU」中写一个物体的外形、颜色和材质。也可以切换到「参考图片」，放入一张 PNG、JPG 或 WebP。
+2. 第一次建议先点「仅生成参考图」或「仅用 Colab 生图」。检查主体有没有被切掉、多出部件或与背景粘连。满意后点「用此图建模」，也可以直接点「生成模型」跑完整流程。
+3. 选择「三维重建」和 128³ 试稿。满意后，可以在「流程详情」中直接复用抠图，以 192³ 重建。通过鼠标拖动旋转，滚轮缩放，底部按钮可以自动旋转、看线框、重置视角。
+4. 点击「在 Blender 中打开」进入编辑，或从「导出」下载工程、GLB 和中间结果。生成记录保留在项目的 `runs/` 目录，界面展示最近 60 条。再次提交会新建目录。
+
+## 可视化工作流
+
+画布下的工作流对应当前显示的任务。开始生成后，节点会自动切换到实际执行的路径。点击已完成节点可以预览对应文件。点「流程详情」可以切换步骤、下载中间结果或从指定步骤继续。箭头按钮可以折叠节点，保留总进度条。
+
+| 节点 | 能查看的内容 | 可以继续做的事 |
+| --- | --- | --- |
+| 生成或导入参考图 | 参考 PNG、生图设备、种子、步数 | 复用参考图，重新提取主体并检查 |
+| 提取主体 | 原图和透明抠图，可并排对比 | 编辑蒙版、调整主体占比、选分辨率和重建位置，或改为快速轮廓 |
+| 三维重建或导入网格 | 原始 PLY，可旋转、缩放、查看线框 | 跳过生图和重建，仅重新运行 Blender |
+| Blender 导出 | GLB、工程、渲染图、实际尺寸和网格检查 | 下载文件、打开 Blender、重新导出 |
+
+**进度如何计算**　总条按本次执行的步骤等权计算，复用节点不计入。数字表示已完成的工作比例，不能直接推算剩余时间。小狐狸示例中，生图和抠图已完成、重建尚未开始时显示 2 / 4 和 50%。用户仅重做 Blender 时，进度从 0 / 1 开始。所有输出成功后才显示 100%。
+
+- 本机 SD 根据模型就绪、去噪步数和解码检查更新。TripoSR 依次报告加载、形状推断层数、网格采样批次和网格提取。Blender 报告网格处理、保存、Cycles 采样及完成状态。当前节点底部的小条显示该阶段进度。
+- 没有计数的步骤显示活动提示，数值停在上一个已知位置。H3 只提供状态时会显示排队、执行、回传或连接异常。
+- 「生成记录」会更新运行中的进度、排队位置和待检查状态。刷新同一个任务页面可以重新接上进度。任务目录相互独立，点「流程详情 → 原任务」可以返回上一个版本。
+- 「取消任务」可移除排队项或请求停止本机任务。已完成的步骤仍可用，运行中的本机推理和 Blender 子进程会停止。抠图和进行中的网络调用需要等到安全的中断点。「停止等待」只停止本机等待，已经提交的云端任务可能继续执行，请到算力端核实后再决定是否重新提交。
+
+### 抠图后暂停检查
+
+1. 在「建模方式」旁打开「抠图后暂停检查」。默认关闭，关闭时仍按原流程一次生成。开启后，生成参考图或上传图片并自动抠图，然后释放队列。暂停时不启动重建，也不会上传抠图。
+2. 在画布上对照原图和透明结果。点「编辑蒙版」可擦除背景或补回细节。支持调整画笔大小、撤销与重做、原图对比、切换深浅背景。主体占比可在 55% 到 95% 之间调整，保存时会自动裁切并居中。画笔不能恢复上传时已完全透明的像素。
+3. 点「保存并检查」生成独立版本。确认后点「继续建模」，选择三维重建或快速轮廓。重建默认使用本机，只有明确选择 Colab 并提交才会上传抠图。旧任务没有原图坐标的蒙版，先点「流程详情 → 提取主体 → 重新抠图并检查」即可编辑。
+4. 失败或取消时，点「从此继续」检查现有产物。重建失败可复用抠图并降低分辨率。已有完整网格时选「仅重做 Blender」，快速轮廓则复用抠图。如果尚未生成任何文件，可调整创建参数后重新提交。
+
+新导出模型的「流程详情 → Blender 导出」会列出连通部件、边界边、非流形边、方向异常边、退化面、UV 和顶点色。多个独立部件可能是有意保留的配件。检查仅报告结果，未做打印壁厚、尺寸校准和自交验证。旧任务可通过仅重新导出生成报告。
+
+## 使用三维视窗
+
+拖动模型旋转视角，滚动鼠标滚轮或用双指缩放。左上角显示当前模型的顶点和三角面数，右下角显示相对于初始视角的缩放比例。右上角的相机按钮可以将当前三维视图保存为透明背景 PNG。想要单独的模型截图时，先关闭「地台」。切换到参考图、抠图或渲染图后，下载按钮会保存对应的图片。
+
+| 快捷键 | 操作 |
+| --- | --- |
+| `R` | 开始或停止自动旋转 |
+| `W` | 在实体材质和青色线框之间切换 |
+| `G` | 显示或隐藏发光地台、网格和投影 |
+| `0` | 恢复初始视角与缩放 |
+| `F` | 进入或退出全屏 |
+| `?` | 打开操作指南 |
+
+这些切换只影响网页预览和视图截图。导出的 Blender 工程、GLB 和 Cycles 渲染图使用原有场景、几何与材质。
+
+## 用 Colab 生图和重建
+
+[进入工作台的 Colab GPU 标签](http://127.0.0.1:8765/?provider=colab)。模型可选 SDXL 1024 × 1024 和 SD 1.5 512 × 512。
+
+### 使用独立 3D 笔记本
+
+1. 从 [工作台的笔记本窗口](http://127.0.0.1:8765/?provider=colab&notebook=3d) 或项目目录下载 [Generate_3D.ipynb](colab/Generate_3D.ipynb)，在 [Google Colab](https://colab.research.google.com/) 上传笔记本，切换到 GPU 运行时。无需 H3、Drive 或公网地址。
+2. 第 1 格检查 GPU 并准备依赖。第 2 格默认选择「上传图片」，可用 PNG、JPG 或 WebP。若想让 SD 生图，可在第 2 格选择「手填参数」写英文，或在本机工作台输入中文，点「使用独立笔记本 → 导出参数 JSON」，再在第 2 格选择「上传 JSON」。也可选择「上次配方换种子」重新生图。
+3. 第 3 格检查抠图。若丢失细节或残留背景，可返回第 2 格换图。使用透明图片时会优先沿用透明通道。第 4 格先用 128³ 重建，满意后可改为 192³ 重跑，显存紧张时降到 96³。
+4. 第 5 格选择 ZIP 并下载。回到本机点「导入网格」，拖入整个 ZIP，点「导入并建模」。完成后可旋转预览、查看线框、在 Blender 中打开或导出 GLB。只需要几何和颜色时也能下载并导入 PLY。
+
+独立笔记本在 Colab 运行时内处理你提供的提示词和图像。请及时下载结果，运行时释放后文件可能丢失。首次下载的 TripoSR 代码、配置、权重和 IS-Net 使用 SHA-256 校验。SD 与重建按顺序运行，重建前会释放生图模型。
+
+**导入限制**　单文件最多 32 MiB。Forma ZIP 根目录包含 `raw.ply`、`source.png`、`cutout.png` 和 `manifest.json`，清单格式为 `{"format":"forma-3d-v1","resolution":192}`。压缩包仅支持普通文件，解压总量上限为 48 MiB。单独导入时须使用 Trimesh 格式的小端二进制三角面 PLY，坐标为 float32，顶点色为 8 位 RGB 或 RGBA，索引为 int32。最多 60 万个顶点、120 万个三角面。工作台会检查文件名、图片、坐标、面和索引。单个 PLY 不含参考图，无法直接复用图片或还原分辨率。带齐三份文件的任务可从「导出 → 网格与参考图」再次下载 ZIP。
+
+### 只在笔记本中生图，下载 PNG 后导入
+
+适合使用免费 Colab 或没有可用 H3 连接时使用。无需配置地址或令牌。免费 GPU 配额、机型和会话时长可能变化，参见 [Google Colab 常见问题](https://research.google.com/colaboratory/faq.html)。
+
+1. 在工作台写提示词，选生图模型。可展开「生图参数」指定随机种子、采样步数、引导强度和反向词。
+2. 点「使用独立笔记本」，下载 [Generate_Reference.ipynb](colab/Generate_Reference.ipynb) 和「导出参数 JSON」。导出在本地完成，只包含英文正反向提示词、模型、种子、步数和 CFG。也可跳过 JSON，在笔记本中直接手填英文。
+3. 在 [Google Colab](https://colab.research.google.com/) 上传笔记本，选择 GPU 运行时。先运行第 1 格，再在第 2 格选择「上传 JSON」，执行并选择 `forma-recipe.json`。首次运行会下载模型。可以重复运行第 2 格换种子。
+4. 运行第 3 格下载 PNG。回到工作台切换至「参考图片」，拖入 PNG，点「生成模型」。
+
+### 通过 H3 生图或重建，自动回传到本地
+
+适用于允许远程交互的运行时。免费托管运行时禁止绕开笔记本界面、主要通过其他网页交互。请按 [Colab 使用限制](https://research.google.com/colaboratory/faq.html#disallowed-activities) 选择接入方式。如果使用付费 Colab，留意计算单元余额。
+
+1. 复用相邻目录 `../h3-colab-studio` 的 H3 客户端和配置。当前联调版本为 0.8.0。若放在其他位置，启动 Forma 前将 `H3_STUDIO_ROOT` 设为包含 `h3_studio/` 的目录。源码包包含专用算力笔记本，H3 本地客户端需另备。
+2. 使用 [H3_Forma.ipynb](colab/H3_Forma.ipynb)，按 ①、②、②b、③ 的顺序运行。默认安装 SDXL、TripoSR，关闭视频模型和 Drive 缓存。需要 SD 1.5 时勾选 `INSTALL_SD15`。原版 `H3_Colab_Worker.ipynb` 仍可用于生图，云端重建需要运行含 ②b 的版本。启动算力端后，在 [H3 工作台](http://127.0.0.1:8190/) 保存当前地址和访问令牌。若本机 H3 控制台未运行，可在 H3 项目下执行 `./h3 serve`。
+3. 在 Forma 点「检测连接」。连接检查只读取设备和已有模型等状态，不创建任务。选已安装的模型，点「仅用 Colab 生图」或「Colab 生图并建模」。默认 25 步，CFG 7，最多 100 步，CFG 范围为 1 到 20。
+4. 自动回传时，H3 使用已保存的连接提交英文提示词和参数，任务也会出现在 H3 记录中。H3 下载图片后，Forma 在自己的任务目录生成一份去掉工作流元数据的 `source.png`，再按所选方式建模。只有「重建位置」选为「Colab GPU」时，Forma 才会将本机抠图发到当前 H3 算力端。切换输入、选择新图片或载入历史记录后默认恢复本地重建。
+5. 「重建位置」独立于生图选择。可直接上传参考图片或复用已有图，再选「Colab GPU」进行重建。提交前需确认 TripoSR 节点及访问令牌可用。上传的是随机命名、去掉元数据和完全透明像素背景色的 RGBA 抠图。网格使用同一 ComfyUI 队列，重建进度和 `mesh_job_id` 记录在 Forma，下载后会校验任务、文件、SHA-256 和网格内容。H3 生图记录和重建任务分开管理。
+6. H3 版会建立受令牌保护的公网隧道。仅连接你信任的算力端。图片和网格会留在该运行时的 ComfyUI 输入及输出目录。使用完毕后请及时保存成品并停止运行时。
+
+若连接中断，请先检查 H3 中的原任务。系统等待约 20 分钟，超时不会自动重发或切换到本地生图。可在 `job.json` 中查看已确认的 `h3_job_id`，用 H3 下载图片后通过「参考图片」继续建模。更换连接后，排队中尚未提交的任务会停止，避免发送到其他算力端。
+
+H3 默认 SD 1.5 与独立笔记本中的 DreamShaper 8 使用不同权重，采样设置也有差异。若要用同一张图比较建模效果，请直接复用已保存的 PNG。
+
+## 如何选模式
+
+| 模式 | 用途 | 生成方式和局限 |
+| --- | --- | --- |
+| 导入网格 `mesh` | 已经有 Forma ZIP 或受支持的 PLY | 跳过生图、抠图和重建。由 Blender 整理、渲染并导出。 |
+| 三维重建 `tripo` | 需要从多角度查看的单个物件、玩具、道具 | TripoSR 推断体积，再由 Blender 整理网格、顶点色和材质。单张图片没有背面信息，细杆、手指、孔洞和反光处可能变形或缺失。 |
+| 快速轮廓 `quick` | 图标、挂件、正面展示、快速试稿 | Blender 沿透明度轮廓构建有厚度的双面网格，正反面共用参考图贴图，背面会镜像。 |
+| 仅参考图 `image` | 选图、换种子、迭代提示词 | 本地使用 DreamShaper 8 和 LCM-LoRA。Colab 可选 SDXL 或 SD 1.5。 |
+
+三维重建使用三角面和顶点色。模型没有骨骼、自动重拓扑或真实尺寸标定。最长边归一为 2 个 Blender 单位，底部位于 Z=0。渲染场景中的灯光、相机和地面在普通视图隐藏，可在大纲视图的 Studio 集合内找到。GLB 只含物体和颜色。
+
+在本机 AMD Ryzen 9 7940H 上，白熊示例使用 6 步、192³，共约 49 秒，其中生图 25.8 秒、抠图 0.8 秒、重建 18.6 秒、Blender 导出 3.8 秒。快速轮廓示例从已有小狐狸图片到成品约 4.4 秒。用时会随分辨率和系统负载变化。网页按顺序处理任务，最多可同时接收 5 个含等待中的任务。
+
+## 命令行
+
+```bash
+./studio doctor
+
+# 仅检测 H3 连接。确认可用后再执行下一条命令提交云端任务
+./studio colab-check
+./studio run --provider colab --engine sdxl --steps 25 --cfg 7 \
+  --prompt '一个橙色小狐狸玩具，白色肚子' --seed 103 --resolution 128
+# 可替换为 --engine sd15，或添加 --mode image 仅获取图片
+
+# 把已导出的网格导入本机 Blender
+./studio run --mesh ./forma-3d.zip
+./studio run --mesh ./raw.ply
+
+# 在 H3 算力端重建，明确选择后上传抠图
+./studio run --image ./reference.png --reconstruction colab --resolution 192
+./studio run --provider colab --engine sdxl --reconstruction colab \
+  --prompt '一只橙色的小狐狸玩具，白色肚子' --resolution 128
+
+# 生成白熊示例
+./studio run --prompt '一只戴着绿色围巾的白色小熊，坐着，黏土玩具，黑色小眼睛' \
+  --seed 83 --steps 6 --resolution 192
+
+# 只出图。使用终端打印的目录中的 source.png 继续建模
+./studio run --prompt '一个可爱的橘色小狐狸，白色的肚子，黏土玩具' \
+  --seed 103 --steps 5 --mode image
+
+# 替换路径为自己的参考图
+./studio run --image ./reference.png --mode tripo --resolution 128
+./studio run --image ./reference.png --mode quick
+# 暂停检查。先用现有图片生成抠图，再将下列 ID 替换为终端返回的任务编号
+./studio run --image ./reference.png --review
+./studio run --from-job '抠图任务编号' --start reconstruct --resolution 192
+
+# 复用已有 PLY 重新导出。快速轮廓任务会复用抠图
+./studio run --from-job '建模任务编号' --start blender
+
+# 从已有参考图重新抠图，保留原任务
+./studio run --from-job '参考图任务编号' --start cutout --review
+./studio run --help
+```
+
+中文描述通过本地 OPUS-MT 翻译成英文。器物名、专有名词可能翻译不准，建议使用短句，或直接使用英文。默认追加居中、单主体、白色背景等描述，可通过生图参数或 `--no-style` 关闭。用 `--negative` 设置反向提示词。新建任务留空种子会随机，打开历史记录会恢复其种子。修改种子可以得到不同构图。
+
+## 文件与排错
+
+每次生成使用 `runs/日期-时间-随机后缀/`，失败时也保留已完成步骤。
+
+| 文件 | 内容 |
+| --- | --- |
+| `source.png` | SD 成图或经过尺寸和方向标准化的上传图片 |
+| `cutout.png` | 抠图并居中后的透明 PNG。已有透明通道时优先沿用 |
+| `mask.png` | 新版抠图保存的原始尺寸灰度蒙版，编辑时与 `source.png` 对齐 |
+| `raw.ply` | TripoSR 重建或从文件导入的彩色网格 |
+| `model.blend` | 可编辑场景，快速模式的纹理已打包 |
+| `model.glb` | 独立二进制 glTF 文件 |
+| `preview.png` | Blender Cycles 渲染的 768 × 768 预览 |
+| `job.json`、`stats.json`、`run.log` | 原提示词、实际英文提示词、耗时、面数和运行日志 |
+
+- 若前景不理想，可把处理好的透明 PNG 直接上传。图片短边至少 32 像素，总像素不超过 2400 万，网页上传限制约 18 MB。
+- 若没有 WebGL 2，工作台会显示静态渲染图。桌面打不开时可运行 `.runtime/blender/blender --disable-autoexec /完整路径/model.blend`。
+- 若系统被重启，等待中的任务不会自动续跑。可从记录中选择上一次已完成的步骤继续。页面只在本机使用，避免将端口转发给他人。
+
+## 重新安装与开发
+
+此机已完成安装。新机器需要 Linux x86-64、uv、curl、tar、xz、sed、sha256sum 和 Blender 所需的桌面运行库。首次安装会访问 Python 包源、Blender、GitHub 和 Hugging Face。当前项目约 8 GB，额外预留安装缓存及任务空间。
+
+```bash
+bash scripts/setup.sh
+./studio doctor
+.venv/bin/python -m pytest -q
+.venv/bin/ruff check .
+```
+
+- `scripts/setup.sh` 下载并校验 Blender 4.5.17 LTS、抠图和翻译模型，调用另外两个安装脚本。主环境使用 Python 3.12，SD 与 TripoSR 分别放在独立的虚拟环境中。
+- `pipeline/workflow.py` 调度任务，`pipeline/prepare.py` 处理中文和抠图，`pipeline/generate.py` 与 `pipeline/reconstruct.py` 执行模型推理，`pipeline/blender_scene.py` 在 Blender 内完成建模、导出和渲染。
+- `colab/forma_3d.py` 是两种笔记本共用的推理代码。改动后运行 `.venv/bin/python colab/build_3d_notebook.py` 和 `.venv/bin/python colab/build_h3_notebook.py`。后者基于相邻 H3 项目的已校验模板构建。生成后的笔记本可单独上传运行。
+- `pipeline/mesh_input.py` 负责校验和导入。运行 `FORMA_TEST_TRIPOSR=1 .venv/bin/python -m pytest -q` 可额外执行真实离线重建测试。
+- `pipeline/colab.py` 调用 H3 的连接检测、任务队列、图片及网格传输。通过 `tests/fake_colab.py` 在回环地址验证 H3 接口，不使用用户现有任务或访问令牌。
+- `pipeline/progress.py` 计算真实阶段进度，`pipeline/worker.py` 读取子进程事件并响应取消。`pipeline/checkpoints.py` 校验所需文件并复制到独立版本。服务端提供 `GET /api/jobs/<id>`、`POST /api/jobs/<id>/cancel`、`POST /api/jobs/<id>/continue`。所有写操作仍需要页面的 `X-Studio` 令牌。
+- `static/flow.js` 负责步骤图和详情，`static/mask.js` 负责浏览器端的蒙版编辑。更改这两个模块无须重新打包预览器。
+- `pipeline/server.py` 提供本机网页和任务接口。前端已包含编译后的预览器。仅修改预览器或图标时需要进入 `frontend/` 运行 `npm ci && npm run build`。
+- `.runtime/`、`.venv/`、`models/`、`runs/` 不加入 Git。源码包不含模型、Python 环境、Blender 安装包和历史任务。
+
+### 模型与工具来源
+
+[DreamShaper 8](https://huggingface.co/Lykon/dreamshaper-8) · [LCM-LoRA SD 1.5](https://huggingface.co/latent-consistency/lcm-lora-sdv1-5) · [OPUS-MT 中译英](https://huggingface.co/Xenova/opus-mt-zh-en) · [IS-Net 抠图](https://github.com/danielgatis/rembg) · [TripoSR 模型](https://huggingface.co/stabilityai/TripoSR) · [TripoSR 代码](https://github.com/VAST-AI-Research/TripoSR) · [Blender](https://download.blender.org/release/Blender4.5/)
+
+模型、第三方代码及工具各自适用原项目条款。安装脚本固定下载版本和校验值。Three.js 与 Lucide 的许可文本放在 `static/` 下。

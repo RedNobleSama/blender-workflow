@@ -1,0 +1,145 @@
+import errno
+import sys
+from argparse import ArgumentParser
+from pathlib import Path
+
+from pipeline import colab, workflow
+from pipeline.workflow import Job, Options, installed
+
+
+def main():
+    parser = ArgumentParser(description="Forma · 造物工坊（Stable Diffusion → Blender）")
+    commands = parser.add_subparsers(dest="command")
+    serve = commands.add_parser("serve", help="启动造物工坊（默认）")
+    serve.add_argument("--port", default=8765, type=int)
+    commands.add_parser("doctor", help="检查运行环境和模型文件")
+    commands.add_parser("colab-check", help="检测 H3 保存的算力连接及模型，不提交任务")
+    run = commands.add_parser("run", help="从提示词、参考图或网格生成模型")
+    source = run.add_mutually_exclusive_group(required=True)
+    source.add_argument("--prompt", help="中文或英文描述")
+    source.add_argument("--image", type=Path, help="PNG / JPEG / WebP")
+    source.add_argument("--mesh", type=Path, help="导入带顶点色的 PLY 或 Forma ZIP")
+    source.add_argument("--from-job", help="从已有任务编号继续，新建版本")
+    run.add_argument(
+        "--start",
+        choices=["cutout", "reconstruct", "blender"],
+        help="从抠图、重建或仅 Blender 导出继续",
+    )
+    run.add_argument("--review", action="store_true", help="在抠图后暂停，保留蒙版供检查")
+    run.add_argument(
+        "--reconstruction",
+        choices=["local", "colab"],
+        default="local",
+        help="TripoSR 重建位置，选择 colab 将上传抠图",
+    )
+    run.add_argument(
+        "--mode",
+        choices=["tripo", "quick", "image"],
+        default=None,
+        help="三维重建、快速轮廓或仅生成参考图",
+    )
+    run.add_argument("--resolution", type=int, default=None, choices=[96, 128, 192, 256])
+    run.add_argument("--seed", type=int, help="留空随机")
+    run.add_argument("--provider", choices=["local", "colab"], default="local", help="文字生图位置")
+    run.add_argument("--engine", choices=list(colab.MODELS), help="Colab 模型，默认 sdxl")
+    run.add_argument("--cfg", type=float, help="Colab 提示词引导强度，默认 7")
+    run.add_argument("--steps", type=int, help="采样步数，本地默认 6，Colab 默认 25")
+    run.add_argument("--negative", default="")
+    run.add_argument("--no-style", action="store_true", help="关闭自动添加的单物体白底提示词")
+    args = parser.parse_args()
+    if args.command == "doctor":
+        status = installed()
+        for key, ok in status.items():
+            print("✓" if ok else "缺少", key)
+        return int(not all(status.values()))
+    if args.command == "colab-check":
+        try:
+            result = colab.check()
+        except colab.ColabError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        engines = result["engines"]
+        for key, label in colab.MODELS.items():
+            print("✓" if engines[key] else "未就绪", label)
+        print("✓" if result["tripo"] else "未就绪", "TripoSR")
+        return int(not any(engines.values()) and not result["tripo"])
+    if args.command == "run":
+        if args.mesh and args.mode:
+            parser.error("--mesh 会直接进入 Blender，无需指定 --mode。")
+        if bool(args.from_job) != bool(args.start):
+            parser.error("--from-job 和 --start 必须一起使用。")
+        if args.from_job and (
+            not workflow.ID_RE.fullmatch(args.from_job)
+            or args.engine
+            or args.cfg is not None
+            or args.seed is not None
+            or args.steps is not None
+            or args.negative
+            or args.no_style
+            or args.provider != "local"
+        ):
+            parser.error("请指定有效的原任务编号，继续任务时无需生图参数。")
+        o = Options(
+            args.prompt or "",
+            "mesh" if args.mesh else args.mode or "tripo",
+            args.seed,
+            args.steps,
+            args.resolution or 128,
+            args.negative,
+            not args.no_style,
+            provider=args.provider,
+            engine=args.engine,
+            cfg=args.cfg,
+            reconstruction=args.reconstruction,
+            review=args.review,
+        )
+        path = args.mesh or args.image
+        if path and not path.is_file():
+            parser.error(f"未找到输入文件 {path}")
+        try:
+            if args.from_job:
+                prev = workflow.read_job(workflow.RUNS / args.from_job)
+                if prev.get("id") != args.from_job:
+                    raise ValueError("原任务记录无效。")
+                job = Job.resume(
+                    prev,
+                    args.start,
+                    mode=args.mode,
+                    resolution=args.resolution,
+                    reconstruction=args.reconstruction,
+                    review=args.review,
+                )
+            else:
+                job = Job(o, path, path.name if path else "")
+            print(job.folder, flush=True)
+            job.execute()
+            if job.data["status"] == "review":
+                print(
+                    f"抠图待检查，可在页面继续或使用 ./studio run --from-job {job.folder.name} --start {'blender' if job.opts.mode == 'quick' else 'reconstruct'}"
+                )
+            print(f"用时 {job.data['elapsed']:.1f} 秒，文件已保存到 {job.folder}")
+        except (ValueError, RuntimeError, OSError) as e:
+            print(f"任务失败，{e}", file=sys.stderr)
+            return 1
+        return 0
+    from pipeline.server import serve_local
+
+    port = getattr(args, "port", 8765)
+    if not 1 <= port <= 65535:
+        parser.error("端口必须在 1 到 65535 之间。")
+    try:
+        serve_local(port)
+    except OSError as exc:
+        if exc.errno != errno.EADDRINUSE:
+            raise
+        print(
+            f"端口 {port} 已占用。如果工作台已经运行，直接访问 http://127.0.0.1:{port}/ 即可。"
+            "也可用 ./studio serve --port 指定其他端口。",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,309 @@
+"""Loopback-only studio with a single CPU worker."""
+
+import json
+import os
+import secrets
+import subprocess
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+from pathlib import Path
+from threading import BoundedSemaphore, RLock
+
+from flask import Flask, abort, jsonify, render_template, request, send_file, send_from_directory
+from werkzeug.exceptions import HTTPException
+
+from . import colab
+from .workflow import BLENDER, ID_RE, ROOT, RUNS, Job, Options, installed, read_job
+
+
+def create_app(runs: Path = RUNS):
+    app = Flask(
+        __name__, static_folder=str(ROOT / "static"), template_folder=str(ROOT / "templates")
+    )
+    app.config.update(MAX_CONTENT_LENGTH=33 * 1024**2, TRUSTED_HOSTS=["127.0.0.1", "localhost"])
+    runs.mkdir(parents=True, exist_ok=True)
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="workflow")
+    slots = BoundedSemaphore(5)
+    pending = {}
+    queue_lock = RLock()
+    token = secrets.token_urlsafe(24)
+
+    @app.before_request
+    def protect():
+        if request.method == "POST" and request.headers.get("X-Studio") != token:
+            abort(403, "请刷新工作台页面后再试。")
+
+    @app.after_request
+    def headers(response):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; "
+            "worker-src 'self' blob:; connect-src 'self' blob: data:; frame-ancestors 'none'; "
+            "base-uri 'none'; form-action 'self'"
+        )
+        if request.path == "/" or request.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.errorhandler(HTTPException)
+    def error(e):
+        detail = (
+            "图片请控制在 18 MiB 以内，网格或 ZIP 请控制在 32 MiB 以内。"
+            if e.code == 413 and request.method == "POST"
+            else e.description
+        )
+        return jsonify(error=detail), e.code
+
+    def get_job(key):
+        if not ID_RE.fullmatch(key) or not (runs / key / "job.json").is_file():
+            abort(404, "找不到该任务。")
+        state = read_job(runs / key)
+        if state.get("id") != key:
+            abort(404, "任务记录无效。")
+        with queue_lock:
+            if key in pending and state["status"] in {"queued", "running"}:
+                state["can_cancel"] = True
+                state["stopping"] = pending[key][0].cancel_event.is_set()
+                if state["status"] == "queued":
+                    state["ahead"] = list(pending).index(key)
+        return state
+
+    @app.get("/")
+    def index():
+        return render_template("index.html", token=token)
+
+    @app.get("/api/jobs")
+    def history():
+        ids = sorted(
+            (
+                d.name
+                for d in runs.iterdir()
+                if ID_RE.fullmatch(d.name) and (d / "job.json").is_file()
+            ),
+            reverse=True,
+        )
+        recent = sorted(
+            (get_job(key) for key in ids[:60]), key=lambda j: j["created"], reverse=True
+        )
+        return jsonify(jobs=recent, installed=installed())
+
+    @app.get("/api/jobs/<key>")
+    def status(key):
+        return jsonify(get_job(key))
+
+    @app.post("/api/colab/check")
+    def check_colab():
+        try:
+            return jsonify(colab.check())
+        except colab.ColabError as e:
+            return jsonify(ok=False, error=str(e)), 503
+
+    @app.get("/api/colab/notebook")
+    def notebook():
+        names = {
+            "image": "Generate_Reference.ipynb",
+            "3d": "Generate_3D.ipynb",
+            "h3": "H3_Forma.ipynb",
+        }
+        kind = request.args.get("kind", "image")
+        if kind not in names:
+            abort(404)
+        return send_from_directory(ROOT / "colab", names[kind], as_attachment=True)
+
+    def form_options():
+        f = request.form
+        try:
+            return Options(
+                prompt=f.get("prompt", ""),
+                negative=f.get("negative", ""),
+                seed=int(f["seed"]) if f.get("seed") else None,
+                steps=int(f["steps"]) if f.get("steps") else None,
+                mode=f.get("mode", "tripo"),
+                resolution=int(f.get("resolution", 128)),
+                style=f.get("style", "1") != "0",
+                provider=f.get("provider", "local"),
+                engine=f.get("engine"),
+                reconstruction=f.get("reconstruction", "local"),
+                cfg=float(f["cfg"]) if f.get("cfg") else None,
+                review=f.get("review") == "1",
+            )
+        except ValueError:
+            abort(400, "请检查种子、采样步数、引导强度和网格分辨率。")
+
+    @app.post("/api/colab/recipe")
+    def recipe():
+        opts = form_options()
+        if opts.provider != "colab" or request.files or request.form.get("parent"):
+            abort(400, "请使用文字描述生成 Colab 参数。")
+        try:
+            opts.validate(False)
+            response = jsonify(opts.recipe())
+        except (ValueError, RuntimeError) as exc:
+            abort(400, str(exc))
+        response.headers["Content-Disposition"] = "attachment; filename=forma-recipe.json"
+        return response
+
+    def enqueue(factory):
+        if not slots.acquire(blocking=False):
+            abort(429, "队列已满，请等前面的任务完成。")
+        try:
+            try:
+                job = factory()
+            except (ValueError, colab.ColabError) as exc:
+                abort(400, str(exc))
+            key = job.folder.name
+
+            def finished(_future):
+                with queue_lock:
+                    pending.pop(key, None)
+                    slots.release()
+
+            with queue_lock:
+                future = pool.submit(job.execute)
+                pending[key] = (job, future)
+                future.add_done_callback(finished)
+        except Exception:
+            slots.release()
+            raise
+        return jsonify(get_job(key)), 202
+
+    @app.post("/api/jobs")
+    def create():
+        def new_job():
+            f = request.form
+            upload = request.files.get("image")
+            parent = f.get("parent", "")
+            source, title = None, ""
+            mesh = request.files.get("mesh")
+            opts = form_options()
+            if mesh or opts.mode == "mesh":
+                if not mesh or parent or upload or f.get("mode", "mesh") != "mesh":
+                    abort(400, "请单独上传带顶点色的 PLY 或 Forma ZIP。")
+                opts.mode = "mesh"
+                source, title = mesh.stream, Path(mesh.filename).name[:120]
+            elif parent:
+                if upload:
+                    abort(400, "请只选一张参考图。")
+                prev = get_job(parent)
+                if "source.png" not in prev["files"]:
+                    abort(400, "参考图尚未生成。")
+                source, title = runs / parent / "source.png", prev["title"]
+            elif upload:
+                if upload.stream.seek(0, 2) > 18 * 1024**2:
+                    abort(413)
+                upload.stream.seek(0)
+                source, title = upload.stream, Path(upload.filename).name[:120]
+            return Job(opts, source, title, parent, root=runs)
+
+        return enqueue(new_job)
+
+    @app.post("/api/jobs/<key>/continue")
+    def continue_job(key):
+        def from_previous():
+            prev = get_job(key)
+            f = request.form
+            if (
+                set(f) - {"start", "mode", "resolution", "reconstruction", "review", "fill"}
+                or set(request.files) - {"mask"}
+                or len(request.files.getlist("mask")) > 1
+            ):
+                abort(400, "请仅提交该步骤的参数。")
+            try:
+                resolution = int(f["resolution"]) if "resolution" in f else None
+                fill = int(f["fill"]) if "fill" in f else None
+            except ValueError:
+                abort(400, "请选择有效的网格分辨率和主体占比。")
+            mask = request.files.get("mask")
+            return Job.resume(
+                prev,
+                f.get("start", ""),
+                root=runs,
+                mode=f.get("mode"),
+                resolution=resolution,
+                reconstruction=f.get("reconstruction", "local"),
+                review=f.get("review") == "1",
+                mask=mask.stream if mask is not None else None,
+                fill=fill,
+            )
+
+        return enqueue(from_previous)
+
+    @app.post("/api/jobs/<key>/cancel")
+    def cancel_job(key):
+        state = get_job(key)
+        with queue_lock:
+            if key not in pending or state["status"] not in {"queued", "running"}:
+                abort(409, "任务已结束或不在当前服务的队列中。")
+            job, future = pending[key]
+            job.cancel_event.set()
+            # Future.cancel may run the completion callback in this same thread.
+            if future.cancel():
+                job.mark_cancelled()
+        return jsonify(get_job(key)), 202
+
+    @app.get("/files/<key>/<name>")
+    def file(key, name):
+        job = get_job(key)
+        if name == "forma-3d.zip":
+            members = ("source.png", "cutout.png", "raw.ply")
+            resolution = job["options"].get("resolution")
+            if not resolution or not set(members).issubset(job["files"]):
+                abort(404)
+            bundle = BytesIO()
+            with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED, compresslevel=2) as archive:
+                for member in members:
+                    archive.write(runs / key / member, member)
+                archive.writestr(
+                    "manifest.json", json.dumps({"format": "forma-3d-v1", "resolution": resolution})
+                )
+            if bundle.tell() > 32 * 1024**2:
+                abort(413, "网格包超过 32 MiB，请分别下载各文件。")
+            bundle.seek(0)
+            return send_file(
+                bundle,
+                mimetype="application/zip",
+                as_attachment=True,
+                download_name=f"forma-3d-{key}.zip",
+            )
+        if (
+            name not in job["files"]
+            and name not in ("job.json", "run.log")
+            and not (name == "mask.png" and job.get("mask_ready"))
+        ):
+            abort(404)
+        return send_from_directory(runs / key, name, as_attachment=bool(request.args.get("save")))
+
+    @app.post("/api/jobs/<key>/open")
+    def open_blend(key):
+        job = get_job(key)
+        if "model.blend" not in job["files"]:
+            abort(400, "模型尚未生成。")
+        if not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY")):
+            abort(409, "当前会话没有图形桌面，请下载 .blend 后打开。")
+        subprocess.Popen(
+            [BLENDER, "--disable-autoexec", runs / key / "model.blend"],
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return jsonify(ok=True)
+
+    return app
+
+
+def serve_local(port: int):
+    from waitress import serve
+
+    print(f"Forma · 造物工坊 http://127.0.0.1:{port}   Ctrl+C 停止", flush=True)
+    serve(
+        create_app(),
+        host="127.0.0.1",
+        port=port,
+        threads=4,
+        max_request_body_size=34 * 1024**2,
+        expose_tracebacks=False,
+    )

@@ -1,0 +1,15 @@
+{
+  "name": "blender-workflow-viewer",
+  "private": true,
+  "scripts": {
+    "build": "node icons.mjs && esbuild viewer.js --bundle --format=esm --minify --outfile=../static/viewer.min.js"
+  },
+  "dependencies": {
+    "lucide-static": "0.545.0",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "prettier": "3.6.2"
+  }
+}

@@ -1,0 +1,623 @@
+import { createMaskEditor } from './mask.js?v=3';
+
+const $ = (q) => document.querySelector(q);
+const create = (tag, cls, text) => {
+  const item = document.createElement(tag);
+  if (cls) item.className = cls;
+  if (text !== undefined) item.textContent = text;
+  return item;
+};
+const pictogram = (name) => {
+  const ns = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(ns, 'svg'),
+    use = document.createElementNS(ns, 'use');
+  icon.classList.add('icon');
+  icon.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', '/static/icons.svg#' + name);
+  icon.append(use);
+  return icon;
+};
+const titles = {
+  generate: '生成参考图',
+  source: '导入参考图',
+  cutout: '提取主体',
+  reconstruct: '三维重建',
+  mesh: '导入网格',
+  blender: 'Blender 导出',
+};
+const icons = {
+  generate: 'image',
+  source: 'image-up',
+  cutout: 'scan-line',
+  reconstruct: 'cuboid',
+  mesh: 'file-box',
+  blender: 'box',
+};
+const output = {
+  generate: 'source.png',
+  source: 'source.png',
+  cutout: 'cutout.png',
+  reconstruct: 'raw.ply',
+  mesh: 'raw.ply',
+  blender: 'model.glb',
+};
+const descriptions = {
+  source: '读取参考图，校正方向并保存为 PNG。',
+  generate: '将提示词交给 Stable Diffusion，生成单个物体的参考图。',
+  cutout: '提取主体，移除背景，再将主体居中放在透明方形画布上。',
+  mesh: '校验 PLY 的顶点、颜色和三角面，然后交给本机 Blender。',
+  reconstruct: 'TripoSR 根据抠图推断物体形状与顶点颜色，得到原始 PLY 网格。',
+  blender: '在本机整理网格、设置材质和灯光，导出工程和 GLB，再渲染预览图。',
+};
+const states = {
+  ready: '待开始',
+  queued: '排队中',
+  running: '进行中',
+  done: '已完成',
+  failed: '执行失败',
+  review: '待检查',
+  cancelled: '已取消',
+};
+const duration = (seconds) =>
+  seconds < 0.05
+    ? '< 0.1 s'
+    : seconds < 60
+      ? seconds.toFixed(1) + ' s'
+      : Math.floor(seconds / 60) + ' 分 ' + Math.floor(seconds % 60) + ' 秒';
+const elapsed = (timestamp) => Math.max(0, Math.floor(Date.now() / 1000 - timestamp));
+const fmt = (value) => value?.toLocaleString('zh-CN') ?? '—';
+const valid = (j) => j && j.status !== 'ready';
+const has = (j, f) => j?.files.includes(f);
+const reused = (j, s) => j.reused?.includes(s);
+const done = (j, s) => j.status === 'done' || Object.hasOwn(j.seconds || {}, s);
+const playing = (j, s) => j.stage === s && j.status === 'running' && !done(j, s);
+const counter = (activity) =>
+  activity?.total ? activity.current + ' / ' + activity.total + ' ' + activity.unit : '';
+const route = (j) => [...(j.reused || (j.options.mode === 'mesh' ? ['mesh'] : [])), ...j.stages];
+const stageName = (j, s) => (s === 'source' && reused(j, s) ? '参考图' : titles[s]);
+function nodeState(j, s) {
+  if (reused(j, s)) return 'reused';
+  if (done(j, s)) return 'done';
+  if (j.stage === s && ['running', 'failed', 'cancelled'].includes(j.status)) return j.status;
+  if (j.status === 'queued' && j.stages[0] === s) return 'queued';
+  if (j.status === 'review' && j.stages[j.progress.completed] === s) return 'paused';
+  return 'pending';
+}
+function timing(j, s) {
+  const state = nodeState(j, s);
+  if (state === 'reused') return j.resume_from ? '复用' : '已导入';
+  if (state === 'done') return j.seconds?.[s] != null ? duration(j.seconds[s]) : '已完成';
+  if (state === 'running') return j.stage_started ? elapsed(j.stage_started) + ' s · 处理中' : '处理中';
+  return { failed: '失败', queued: '排队中', paused: '待确认', cancelled: '已取消', pending: '待执行' }[
+    state
+  ];
+}
+function setMeter(selector, j) {
+  const elem = $(selector),
+    p = j.progress;
+  elem.setAttribute('aria-valuenow', p.percent);
+  elem.setAttribute('aria-valuetext', p.percent + '%，已完成 ' + p.completed + ' / ' + p.total + ' 步');
+  elem.title = '本次进度按步骤等权计算，复用步骤不计入。';
+  elem.style.setProperty('--pct', p.percent + '%');
+  elem.classList.toggle('uncertain', p.indeterminate);
+}
+function facts(element, items) {
+  element.replaceChildren();
+  for (const [name, value] of items) {
+    if (value === undefined || value === null || value === '') continue;
+    const pair = create('div');
+    pair.append(create('dt', '', name), create('dd', '', value));
+    element.append(pair);
+  }
+}
+function warning(selector, message = '') {
+  const elem = $(selector);
+  elem.textContent = message;
+  elem.hidden = !message;
+}
+export function createFlow({
+  request,
+  select,
+  fileURL,
+  labels,
+  busy,
+  toast,
+  makeLink,
+  sourceName,
+  preview,
+  adjust,
+  refresh,
+}) {
+  const dialog = $('#flowDialog');
+  const editor = createMaskEditor({ fileURL, submit: resume });
+  let job,
+    selected = '',
+    active = '',
+    posting = false,
+    following = false;
+  const endpoint = (key, action) => '/api/jobs/' + key + '/' + action;
+  function showImage(j, s, target) {
+    const f = s === 'blender' ? 'preview.png' : output[s];
+    if (f.endsWith('png') && has(j, f)) {
+      const image = create('img');
+      image.alt = '';
+      image.src = fileURL(j, f);
+      target.append(image);
+      target.classList.toggle('checkedBg', s === 'cutout');
+    } else if (s === 'reconstruct' || s === 'mesh') {
+      const image = create('img', 'wireCube');
+      image.src = '/static/cube.svg';
+      image.alt = '';
+      target.append(image);
+    } else target.append(pictogram(icons[s]));
+  }
+  function nodes(host, j, detail) {
+    const stages = route(j);
+    const key = [j.id, j.status, j.stage, ...j.files, ...stages, ...Object.keys(j.seconds || {})].join(
+      '|',
+    );
+    if (host.dataset.signature !== key) {
+      const hadFocus = host.contains(document.activeElement)
+        ? document.activeElement.dataset.stage
+        : null;
+      host.dataset.signature = key;
+      host.replaceChildren();
+      host.dataset.count = stages.length;
+      stages.forEach((s, i) => {
+        const state = nodeState(j, s);
+        if (i) {
+          const line = create('span', 'nodeLink');
+          line.setAttribute('aria-hidden', 'true');
+          line.dataset.from = nodeState(j, stages[i - 1]);
+          line.append(create('i'));
+          host.append(line);
+        }
+        const item = create('button', 'flowNode');
+        item.dataset.stage = s;
+        item.dataset.status = state;
+        const art = create('span', 'nodeIcon');
+        showImage(j, s, art);
+        const text = create('span', 'nodeText');
+        const short = {
+          source: '参考图',
+          generate: '参考图',
+          cutout: '抠图',
+          reconstruct: '重建',
+          mesh: '网格',
+          blender: '导出',
+        };
+        text.append(
+          create('b', 'nodeLong', stageName(j, s)),
+          create('b', 'nodeShort', short[s]),
+          create('small', 'nodeTime'),
+        );
+        const mark = create('span', 'nodeState');
+        const icon = {
+          done: 'circle-check',
+          reused: j.resume_from ? 'git-branch' : 'circle-check',
+          running: 'loader-circle',
+          paused: 'circle-pause',
+          failed: 'circle-alert',
+          cancelled: 'x',
+          queued: 'clock-3',
+        }[state];
+        if (icon) mark.append(pictogram(icon));
+        else mark.textContent = String(i + 1).padStart(2, '0');
+        item.append(art, text, mark);
+        if (state === 'running') item.append(create('span', 'subProgress'));
+        item.title = (!detail && has(j, output[s]) ? '预览' : '查看步骤') + ' · ' + stageName(j, s);
+        item.onclick = () => {
+          if (detail) {
+            following = false;
+            selected = s;
+            showDetail(true);
+          } else if (has(job, output[s])) preview(output[s]);
+          else open(s);
+        };
+        host.append(item);
+      });
+      if (hadFocus)
+        Array.from(host.querySelectorAll('button'))
+          .find((b) => b.dataset.stage === hadFocus)
+          ?.focus({ preventScroll: true });
+    }
+    for (const btn of host.querySelectorAll('button')) {
+      const s = btn.dataset.stage;
+      const stepBar = btn.querySelector('.subProgress');
+      if (stepBar) stepBar.style.width = (j.progress.stage_percent || 0) + '%';
+      const time = timing(j, s);
+      btn.querySelector('.nodeTime').textContent = time;
+      btn.setAttribute('aria-label', stageName(j, s) + '，' + time);
+      btn.setAttribute('aria-pressed', String(detail ? selected === s : isActive(s)));
+    }
+  }
+  function isActive(s) {
+    return output[s] === active || (s === 'blender' && active === 'preview.png');
+  }
+  function highlight(name) {
+    active = name;
+    for (const btn of $('#flowNodes').querySelectorAll('button'))
+      btn.setAttribute('aria-pressed', String(isActive(btn.dataset.stage)));
+    $('#stillTools').hidden = !(name === 'cutout.png' && has(job, 'source.png') && !busy(job));
+    $('#editCutout').hidden = !(
+      name === 'cutout.png' &&
+      job?.mask_ready &&
+      !busy(job) &&
+      job.status !== 'review'
+    );
+  }
+  function statusText(j) {
+    if (j.stopping) return '正在停止任务…';
+    if (j.status === 'queued')
+      return j.ahead ? '前面还有 ' + j.ahead + ' 个任务' : '已进入队列，等待启动';
+    if (j.status === 'cancelled') return j.notice || '本次任务已取消。';
+    if (j.status === 'review') return '检查抠图后继续建模';
+    if (j.status === 'failed') return (labels[j.stage] || '任务') + '失败 · ' + j.error;
+    if (j.status === 'running')
+      return (
+        j.activity?.label ||
+        (j.stage === 'generate' ? j.colab_phase : j.stage === 'reconstruct' ? j.mesh_phase : '') ||
+        labels[j.stage] ||
+        '启动工作流'
+      );
+    return states[j.status];
+  }
+  function render(j, name) {
+    if (job?.id !== j.id && dialog.open) {
+      dialog.close();
+    }
+    job = j;
+    active = name;
+    const progress = j.progress,
+      state = j.status,
+      isActiveJob = busy(j);
+    $('#flow').dataset.state = state;
+    $('#flowState').textContent = states[state];
+    $('#stepCount').textContent = progress.completed + ' / ' + progress.total;
+    $('#stepCount').title = '本次已完成的步骤数';
+    $('#percent').textContent = progress.percent + '%';
+    setMeter('#flowMeter', j);
+    nodes($('#flowNodes'), j, false);
+    highlight(name);
+    $('#progress').hidden = ['done', 'ready'].includes(state);
+    const text = statusText(j);
+    if ($('#activityText').textContent !== text) $('#activityText').textContent = text;
+    $('#activityUnits').textContent = isActiveJob && !j.stopping ? counter(j.activity) : '';
+    $('#elapsed').textContent = isActiveJob
+      ? (state === 'queued' ? '已等待 ' : '已用 ') + elapsed(j.started || j.created) + ' 秒'
+      : '';
+    $('#stopJob').hidden = !isActiveJob || !j.can_cancel;
+    $('#stopJob').disabled = !!j.stopping;
+    const cloud =
+      (j.stage === 'generate' && j.options.provider === 'colab') ||
+      (j.stage === 'reconstruct' && j.options.reconstruction === 'colab');
+    $('#stopJob span').textContent = cloud ? '停止等待' : '取消任务';
+    $('#stopJob').title = cloud
+      ? '只停止本地等待，远程计算可能仍会继续。'
+      : '取消本次任务，保留已完成的文件';
+    $('#reviewEdit').hidden = state !== 'review' || !j.mask_ready;
+    $('#takeNext').hidden = !['failed', 'cancelled', 'review'].includes(state);
+    $('#takeNext span').textContent =
+      state === 'review' ? '继续建模' : j.files.length ? '从此继续' : '调整重试';
+    $('#viewLog').hidden = state !== 'failed';
+    if (state === 'failed') $('#viewLog').href = fileURL(j, 'run.log');
+    const empty = !j.files.some((f) =>
+      ['raw.ply', 'model.glb', 'source.png', 'cutout.png', 'preview.png'].includes(f),
+    );
+    $('#stageWait').hidden = !empty || !valid(j);
+    $('#stageWait').classList.toggle('processing', isActiveJob);
+    $('#waitTitle').textContent = state === 'running' ? labels[j.stage] || '启动工作流' : states[state];
+    if (dialog.open) showDetail(false);
+  }
+  function draft(kind, mode, review) {
+    const stages = [
+      kind === 'upload' ? 'source' : 'generate',
+      'cutout',
+      ...(mode === 'tripo' ? ['reconstruct'] : []),
+      'blender',
+    ];
+    render(
+      {
+        id: 'draft',
+        status: 'ready',
+        options: { mode, review, provider: kind === 'colab' ? 'colab' : 'local' },
+        files: [],
+        stages,
+        progress: { completed: 0, total: stages.length, percent: 0 },
+      },
+      '',
+    );
+  }
+  function chooseStage(j) {
+    if (j.status === 'review') return 'cutout';
+    if (['failed', 'cancelled'].includes(j.status)) {
+      if (has(j, 'raw.ply')) return j.options.mode === 'mesh' ? 'mesh' : 'reconstruct';
+      if (has(j, 'cutout.png')) return 'cutout';
+      if (has(j, 'source.png')) return route(j)[0];
+    }
+    if (busy(j)) return j.stage || j.stages[0];
+    return route(j).find(isActive) || j.stage || j.stages[0];
+  }
+  function open(stage) {
+    following = !stage && busy(job);
+    selected = stage || chooseStage(job);
+    warning('#flowError');
+    $('#branchMode').value = job.options.mode === 'quick' ? 'quick' : 'tripo';
+    $('#branchCompute').value = 'local';
+    $('#branchRes').value = job.options.resolution || 128;
+    showDetail(true);
+    if (!dialog.open) dialog.showModal();
+  }
+  function updateBranch() {
+    const quick = $('#branchMode').value === 'quick';
+    $('#branchCompute').parentElement.hidden = $('#branchRes').parentElement.hidden = quick;
+    if (quick) $('#branchCompute').value = 'local';
+    const cloud = $('#branchCompute').value === 'colab';
+    $('#uploadNotice').hidden = !cloud;
+    const go = $('#continueFlow');
+    if (go)
+      go.textContent = quick
+        ? '生成快速轮廓'
+        : cloud
+          ? '上传抠图并重建'
+          : job.status === 'review'
+            ? '确认并继续建模'
+            : '用此抠图重建';
+  }
+  $('#branchMode').onchange = $('#branchCompute').onchange = updateBranch;
+  async function resume(key, values, mask) {
+    if (posting) return;
+    posting = true;
+    const form = new FormData();
+    for (const [k, v] of Object.entries(values)) form.set(k, String(v));
+    if (mask) form.set('mask', mask, 'mask.png');
+    try {
+      const child = await request(endpoint(key, 'continue'), form);
+      if (dialog.open) dialog.close();
+      select(child);
+      if (innerWidth <= 800) $('article').scrollIntoView({ block: 'start' });
+      return child;
+    } finally {
+      posting = false;
+    }
+  }
+  function branch() {
+    if ($('#branchMode').value === 'quick') return resume(job.id, { start: 'blender', mode: 'quick' });
+    return resume(job.id, {
+      start: 'reconstruct',
+      mode: 'tripo',
+      resolution: $('#branchRes').value,
+      reconstruction: $('#branchCompute').value,
+    });
+  }
+  function action(id, title, handler, primary = false) {
+    const button = create('button', primary ? 'dark' : 'border', title);
+    button.id = id;
+    button.onclick = async () => {
+      if (posting) return;
+      warning('#flowError');
+      button.disabled = true;
+      try {
+        await handler();
+      } catch (e) {
+        warning('#flowError', e.message);
+      } finally {
+        button.disabled = false;
+      }
+    };
+    $('#detailActions').append(button);
+  }
+  function localMask() {
+    return resume(job.id, {
+      start: 'cutout',
+      review: 1,
+      mode: job.options.mode === 'quick' ? 'quick' : 'tripo',
+    });
+  }
+  function edit() {
+    return editor.open(job);
+  }
+  function showActions(j, s) {
+    $('#detailActions').replaceChildren();
+    $('#branchSettings').hidden = true;
+    const foot = $('#flowFoot');
+    foot.textContent = '每次继续都会新建任务，原有版本和文件会保留。';
+    if (!valid(j)) {
+      foot.textContent = '填写提示词或选择图片后开始。可在「建模方式」旁开启抠图检查。';
+      return;
+    }
+    if (busy(j)) {
+      foot.textContent = '总进度按本次步骤等权计算。无精确计数时，进度条停留在最近一次已知进度。';
+      if (j.can_cancel)
+        action('stopFromDialog', j.stopping ? '正在停止…' : $('#stopJob span').textContent, stop);
+      return;
+    }
+    const show = has(j, output[s]);
+    if (show)
+      action('previewStep', '预览这一步', () => {
+        dialog.close();
+        preview(output[s]);
+      });
+    if (s === 'cutout' && show) {
+      $('#branchSettings').hidden = false;
+      if (j.mask_ready) action('editFromFlow', '编辑蒙版', edit);
+      else if (has(j, 'source.png')) action('prepareMask', '重新抠图并检查', localMask);
+      action('continueFlow', '继续建模', branch, true);
+      updateBranch();
+    } else if ((s === 'generate' || s === 'source' || s === 'cutout') && has(j, 'source.png')) {
+      action('prepareMask', has(j, 'cutout.png') ? '重新抠图并检查' : '提取主体并检查', localMask, true);
+    } else if (['mesh', 'blender', 'reconstruct'].includes(s)) {
+      if (has(j, 'cutout.png'))
+        action('goCutout', '从抠图重新建模', () => {
+          selected = 'cutout';
+          showDetail(true);
+        });
+      if (has(j, 'raw.ply') || (j.options.mode === 'quick' && has(j, 'cutout.png')))
+        action('exportAgain', '仅重做 Blender', () => resume(j.id, { start: 'blender' }), true);
+    }
+    if (!$('#detailActions').children.length) {
+      if (j.status === 'failed' || j.status === 'cancelled')
+        action(
+          'adjustFlow',
+          '调整参数重试',
+          () => {
+            dialog.close();
+            adjust();
+          },
+          true,
+        );
+      else foot.textContent = '完成前面的步骤后，即可继续。';
+    }
+    if (j.reused?.length) foot.textContent += ' 复用节点不计入本次进度。';
+    if (s === 'cutout' && show && !j.mask_ready)
+      foot.textContent = '此记录没有与原图对齐的蒙版。可直接建模，或重新抠图后再编辑。';
+  }
+  function quality(j, s) {
+    const q = j.stats?.quality;
+    $('#quality').hidden = !(s === 'blender' && q);
+    if ($('#quality').hidden) return;
+    facts($('#qualityStats'), [
+      ['连通部件', fmt(q.components)],
+      ['非流形边', fmt(q.non_manifold_edges)],
+      ['边界边', fmt(q.boundary_edges)],
+      ['法线方向异常边', fmt(q.inconsistent_edges)],
+      ['退化面', fmt(q.degenerate_faces)],
+      ['UV / 顶点色', (q.uv ? '有' : '无') + ' / ' + (q.vertex_colors ? '有' : '无')],
+    ]);
+    const hints = [];
+    if (q.components > 1) hints.push('含多个独立部件，请检查是否有漂浮碎片。');
+    if (q.non_manifold_edges || q.degenerate_faces || q.inconsistent_edges)
+      hints.push('有几何异常，建议在 Blender 中检查。');
+    $('#qualityHint').textContent = hints.join('') || '未发现上述拓扑异常。';
+  }
+  function stageFacts(j, s) {
+    const o = j.options,
+      stats = j.stats || {},
+      mesh = j.mesh || {};
+    if (!valid(j)) return [];
+    if (s === 'generate')
+      return [
+        ['生图设备', sourceName(j)],
+        ['采样步数', o.steps],
+        ['随机种子', o.seed],
+      ];
+    if (s === 'source')
+      return [
+        ['来源', j.parent ? '已有任务' : '本地图片'],
+        ['输入文件', 'source.png'],
+      ];
+    if (s === 'cutout')
+      return [
+        ['蒙版来源', { manual: '手绘调整', alpha: '原始透明度', import: '导入抠图' }[j.mask] || j.mask],
+        ['主体占比', j.mask === 'import' ? null : (j.fill || 85) + '%'],
+        ['输出格式', '透明 PNG'],
+      ];
+    if (s === 'reconstruct' || s === 'mesh')
+      return [
+        [
+          '网格来源',
+          s === 'mesh'
+            ? '已导入'
+            : reused(j, s)
+              ? '复用网格'
+              : o.reconstruction === 'colab'
+                ? 'Colab GPU'
+                : '本机 CPU',
+        ],
+        ['分辨率', o.resolution ? o.resolution + '³' : null],
+        ['顶点', mesh.vertices && fmt(mesh.vertices)],
+        ['三角面', mesh.faces && fmt(mesh.faces)],
+      ];
+    return [
+      ['顶点', stats.vertices && fmt(stats.vertices)],
+      ['三角面', stats.triangles && fmt(stats.triangles)],
+      ['尺寸', stats.dimensions?.map((v) => v.toFixed(2)).join(' × ')],
+    ];
+  }
+  function showDetail(reset) {
+    const j = job;
+    if (following) selected = chooseStage(j);
+    const s = selected;
+    const signature = [j.id, s, j.status, j.stopping, ...j.files].join('|');
+    $('#flowTask').textContent = valid(j) ? j.title : '新建任务';
+    $('#detailStatus').textContent = states[j.status] + ' · ' + j.progress.percent + '%';
+    $('#parentJob').hidden = !j.parent;
+    setMeter('#detailMeter', j);
+    nodes($('#detailNodes'), j, true);
+    $('#detailTime').textContent = timing(j, s);
+    let description = descriptions[s];
+    if (s === 'blender' && j.options.mode === 'quick')
+      description = '在 Blender 中沿抠图轮廓挤出厚度，生成带正面贴图的模型。';
+    if (playing(j, s)) description = [statusText(j), counter(j.activity)].filter(Boolean).join(' · ');
+    if ((j.status === 'failed' || j.status === 'cancelled') && j.stage === s)
+      description = statusText(j);
+    if (s === 'blender' && j.status === 'done' && !j.stats?.quality)
+      description += ' 此版本尚无网格检查数据。';
+    $('#detailInfo').textContent = description;
+    if (!reset && dialog.dataset.view === signature) return;
+    dialog.dataset.view = signature;
+    warning('#flowError');
+    $('#detailStage').textContent = labels[s] || titles[s];
+    const picture = $('#detailPreview');
+    picture.replaceChildren();
+    picture.className = '';
+    picture.disabled = !has(j, output[s]);
+    showImage(j, s, picture);
+    picture.onclick = () => {
+      dialog.close();
+      preview(output[s]);
+    };
+    facts($('#detailFacts'), stageFacts(j, s));
+    const files =
+      s === 'blender'
+        ? ['model.blend', 'model.glb', 'preview.png']
+        : s === 'cutout'
+          ? ['cutout.png', 'mask.png']
+          : [output[s]];
+    $('#detailFiles').replaceChildren(
+      ...files
+        .filter((f) => has(j, f) || (f === 'mask.png' && j.mask_ready))
+        .map((f) => {
+          const link = makeLink(j, f);
+          link.textContent = f;
+          link.prepend(pictogram('download'));
+          return link;
+        }),
+    );
+    quality(j, s);
+    showActions(j, s);
+  }
+  async function stop() {
+    const key = job.id;
+    $('#stopJob').disabled = true;
+    try {
+      const next = await request(endpoint(key, 'cancel'), new FormData());
+      if (job.id === key && busy(job)) refresh(next);
+    } catch (e) {
+      $('#stopJob').disabled = false;
+      if (dialog.open) warning('#flowError', e.message);
+      else toast(e.message);
+    }
+  }
+  $('#parentJob').onclick = async () => {
+    try {
+      const original = await request('/api/jobs/' + job.parent);
+      dialog.close();
+      select(original);
+    } catch (e) {
+      warning('#flowError', e.message);
+    }
+  };
+  $('#editCutout').onclick = $('#reviewEdit').onclick = edit;
+  $('#flowDetails').onclick = () => open();
+  $('#stopJob').onclick = stop;
+  $('#takeNext').onclick = () => open();
+  $('#foldFlow').onclick = () => {
+    const hidden = ($('#flowNodes').hidden = !$('#flowNodes').hidden);
+    $('#foldFlow').setAttribute('aria-expanded', String(!hidden));
+    const label = hidden ? '展开工作流' : '折叠工作流';
+    $('#foldFlow').title = label;
+    $('#foldFlow').setAttribute('aria-label', label);
+  };
+  return { render, draft, highlight };
+}

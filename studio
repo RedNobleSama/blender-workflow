@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+base="$(cd "$(dirname "$0")" && pwd)"
+if [[ ! -x "$base/.venv/bin/python" ]]; then
+    echo "请先运行 $base/scripts/setup.sh" >&2
+    exit 1
+fi
+exec "$base/.venv/bin/python" "$base/studio.py" "$@"
