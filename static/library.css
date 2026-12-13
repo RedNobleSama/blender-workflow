@@ -1,0 +1,665 @@
+/* Version history */
+#drawer {
+  width: min(504px, 100vw);
+}
+#historyInfo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 43px;
+  padding: 0 20px;
+  margin-top: 4px;
+  color: var(--dim);
+  font-size: 12px;
+}
+#historyInfo button {
+  height: 39px;
+  color: var(--cyan);
+}
+#historyInfo button:disabled {
+  color: var(--dim);
+  opacity: 0.72;
+}
+#historyError,
+#versionError {
+  color: var(--warn);
+  font-size: 13px;
+  line-height: 1.7;
+}
+#historyError {
+  padding: 0 20px 10px;
+}
+#versionError {
+  margin-top: 12px;
+}
+#jobs {
+  padding-top: 2px;
+}
+.libraryRow {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #0d1727;
+  overflow: hidden;
+}
+.libraryRow.selected {
+  background: #10303e;
+  border-color: #257d82;
+}
+.libraryRow .record {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: 8px 0 0 8px;
+  gap: 12px;
+  padding: 12px;
+}
+.libraryRow .record.current {
+  background: transparent;
+}
+.libraryRow .record:hover {
+  background: #24385370;
+}
+.libraryRow .record:focus-visible,
+.rowTools button:focus-visible {
+  outline-offset: -3px;
+}
+.libraryRow .record img {
+  height: 64px;
+  width: 64px;
+}
+.libraryRow .record small {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #bccae0;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.libraryRow .record .stamp {
+  font-size: 11px;
+  font-family: var(--mono);
+  color: #8ea2bf;
+}
+.rowTools {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px 5px 4px 0;
+}
+.rowTools button {
+  height: 38px;
+  width: 39px;
+  border-radius: 7px;
+  color: #91a6c2;
+}
+.rowTools button:hover {
+  color: var(--cyan);
+  background: #1c334c;
+}
+.rowTools .favorite[aria-pressed='true'] {
+  color: #ffce78;
+}
+.rowTools .favorite[aria-pressed='true'] .icon {
+  fill: #ffcd6d39;
+}
+#versionEditor {
+  width: min(510px, calc(100vw - 28px));
+}
+.versionSummary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--stroke);
+  border-radius: 10px;
+  background: #0b1424;
+}
+.versionSummary img {
+  width: 64px;
+  height: 64px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.versionSummary b {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.versionSummary span {
+  font-size: 12px;
+  display: block;
+  margin-top: 4px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+#versionId {
+  color: #91ddd9;
+  font-family: var(--mono);
+}
+#annotationForm > label,
+.editActions,
+.versionRelated > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#annotationForm > label {
+  margin: 18px 0 8px;
+  font-weight: 600;
+}
+#versionEditor small,
+#familyInfo {
+  font-size: 12px;
+  color: var(--dim);
+  font-weight: 400;
+  line-height: 1.6;
+}
+#versionName {
+  width: 100%;
+  height: 41px;
+  padding: 0 12px;
+  background: #0a1220;
+  border: 1px solid #344761;
+  border-radius: 8px;
+}
+#versionNote {
+  font-size: 13px;
+}
+#versionEditor :is(input, textarea):focus {
+  border-color: #35928e;
+  outline: none;
+  box-shadow: 0 0 0 2px #49fcf017;
+}
+.editActions {
+  margin: 16px 0;
+}
+.editActions label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+#versionFavorite {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--cyan);
+}
+#saveVersion {
+  min-width: 105px;
+}
+.versionRelated {
+  border-top: 1px solid var(--stroke);
+  padding-top: 16px;
+}
+.versionRelated h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  margin: 0;
+}
+.versionRelated h3 .icon,
+#designPack .icon {
+  color: var(--cyan);
+}
+.versionRelated > div + div {
+  margin-top: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.versionRelated button {
+  padding: 0 11px;
+  gap: 6px;
+}
+#designPack {
+  margin-top: 16px;
+  display: flex;
+  gap: 13px;
+  align-items: center;
+}
+
+/* Shared-camera comparison of two exports from the same source. */
+#duo {
+  width: min(1150px, calc(100vw - 48px));
+  padding: 0;
+  overflow: auto;
+  background: #0e1829;
+}
+#duo > .heading {
+  min-height: 62px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--stroke);
+  margin: 0;
+  background: radial-gradient(ellipse 450px 120px at 0 0, #12354899, transparent), #101929;
+}
+#duoTotal {
+  margin-right: auto;
+  color: var(--dim);
+  font-size: 13px;
+}
+#versionPickers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: 15px 20px;
+}
+.leftSide {
+  --side: #c5a8ff;
+}
+.rightSide {
+  --side: var(--cyan);
+}
+#versionPickers label,
+#duoFacts section > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+#duo b {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font: 600 13px var(--mono);
+  color: var(--side);
+  background: color-mix(in srgb, var(--side) 12%, transparent);
+  border-radius: 5px;
+}
+#versionPickers select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+  background-color: #0a1425;
+  font-size: 13px;
+}
+#swapVersions {
+  padding: 0;
+  width: 38px;
+}
+#duoGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 304px;
+  min-height: 0;
+  border-block: 1px solid var(--stroke);
+}
+#duoStage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: clamp(460px, 61dvh, 645px);
+  background:
+    radial-gradient(ellipse at 25% 55%, #372e704a, transparent 70%),
+    radial-gradient(ellipse at 82% 60%, #00586943, transparent 65%), #080f1e;
+}
+#duoStage::before {
+  position: absolute;
+  content: '';
+  inset: 0;
+  background-image:
+    linear-gradient(#31527330 1px, transparent 1px),
+    linear-gradient(90deg, #31527330 1px, transparent 1px);
+  background-size: 38px 38px;
+  mask-image: radial-gradient(ellipse, #000, transparent 80%);
+  z-index: -1;
+}
+#duoCanvas,
+#duoPictures,
+#duoLoading {
+  position: absolute;
+  inset: 0;
+}
+#duoCanvas canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+}
+#duoCanvas canvas:active {
+  cursor: grabbing;
+}
+#duoTags,
+#duoTools {
+  display: flex;
+  position: absolute;
+  z-index: 2;
+  align-items: center;
+}
+#duoTags {
+  pointer-events: none;
+  top: 18px;
+  left: 20px;
+  right: 20px;
+  justify-content: space-between;
+}
+#duoTags > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--side);
+  background: #0e1929df;
+  border: 1px solid color-mix(in srgb, var(--side) 30%, transparent);
+  padding: 6px 11px;
+  font: 600 13px var(--mono);
+  border-radius: 6px;
+}
+#duoTags span span {
+  color: #deebfb;
+  font-weight: 400;
+  font-size: 12px;
+}
+#duoTools {
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #304662;
+  background: #0e192af2;
+  border-radius: 9px;
+}
+#duoTools button {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 13px;
+  gap: 7px;
+  color: var(--dim);
+  border-radius: 5px;
+}
+#duoTools button[aria-pressed='true'] {
+  color: var(--cyan);
+  background: #124350;
+}
+#duoTools button:hover:not(:disabled) {
+  background: #1c3450;
+  color: white;
+}
+#duoLoading {
+  display: grid;
+  place-items: center;
+  background: #0d182ae8;
+  z-index: 4;
+  color: #aac9d7;
+  padding: 20px;
+}
+#duoPictures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 1px;
+}
+#duoPictures img {
+  display: block;
+  width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+#duoFacts {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  border-left: 1px solid var(--stroke);
+}
+#duoFacts section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 17px 20px;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--side) 4%, transparent), transparent 54%);
+}
+#duoFacts section + section {
+  border-top: 1px solid var(--stroke);
+}
+#duoFacts strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 550;
+  font-size: 14px;
+}
+#duoFacts dl {
+  flex: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 12px;
+  font-size: 12px;
+}
+#duoFacts dt {
+  color: var(--dim);
+}
+#duoFacts dd {
+  text-align: right;
+  font-family: var(--mono);
+  color: #e1ebf8;
+  overflow-wrap: anywhere;
+}
+#duoFacts .viewChoice {
+  color: var(--side);
+  background: #101d30;
+  font-size: 12px;
+  height: 33px;
+}
+#duoFacts .icon {
+  width: 14px;
+}
+#duoCaption {
+  display: flex;
+  gap: 5px 16px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--dim);
+  font-size: 12px;
+  padding: 15px 21px;
+}
+#faceDelta {
+  color: #9bdedc;
+}
+@media (max-width: 865px) {
+  #duo {
+    width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+  #duoGrid {
+    display: flex;
+    flex-direction: column;
+  }
+  #duoStage {
+    min-height: clamp(300px, 47dvh, 460px);
+  }
+  #duoFacts {
+    border: 0;
+    border-top: 1px solid var(--stroke);
+    grid-template-rows: none;
+    grid-template-columns: 1fr 1fr;
+  }
+  #duoFacts section + section {
+    border: 0;
+    border-left: 1px solid var(--stroke);
+  }
+  #duoFacts section {
+    padding: 13px;
+  }
+  #duoCaption {
+    padding: 12px 14px;
+  }
+}
+@media (max-width: 620px) {
+  #versionPickers {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  #versionPickers label {
+    gap: 7px;
+  }
+  #versionPickers select {
+    font-size: 12px;
+    height: 34px;
+    padding-left: 9px;
+  }
+  #swapVersions {
+    grid-column: 2;
+    grid-row: 1/3;
+    height: 100%;
+  }
+  #swapVersions .icon {
+    transform: rotate(90deg);
+  }
+  #duo > .heading {
+    padding: 0 15px;
+    min-height: 50px;
+  }
+  #duoTags {
+    top: 11px;
+    left: 11px;
+    right: 11px;
+  }
+  #duoTags > span {
+    gap: 6px;
+    font-size: 12px;
+    padding: 5px 7px;
+  }
+  #duoTags span span {
+    font-size: 11px;
+  }
+  #duoTools {
+    bottom: 10px;
+  }
+  #duoTools button {
+    font-size: 12px;
+    gap: 5px;
+    padding: 0 8px;
+    height: 32px;
+  }
+  #duoFacts dl {
+    display: block;
+  }
+  #duoFacts dt {
+    font-size: 11px;
+    margin-top: 5px;
+  }
+  #duoFacts dd {
+    text-align: left;
+    min-height: 18px;
+  }
+  #duoFacts dt:nth-of-type(2) + dd {
+    min-height: 36px;
+  }
+  #duoFacts section > div {
+    gap: 6px;
+  }
+  #duoFacts strong {
+    font-size: 12px;
+  }
+  #duoFacts .viewChoice {
+    padding-inline: 6px;
+  }
+  #versionEditor {
+    padding: 17px;
+  }
+  #versionEditor small,
+  #familyInfo {
+    font-size: 11px;
+  }
+  #designPack {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  #versionId {
+    font-size: 11px;
+  }
+}
+@media (max-width: 425px) {
+  #drawer > .heading {
+    padding: 15px;
+  }
+  #historyInfo {
+    padding-inline: 13px;
+  }
+  #historyFilters {
+    padding: 12px 11px 0;
+  }
+  #historyMode {
+    width: 101px;
+    font-size: 12px;
+    padding: 0 24px 0 9px;
+    background-position: right 6px center;
+  }
+  #jobs {
+    padding-inline: 9px;
+  }
+  .libraryRow .record {
+    padding: 9px;
+    gap: 9px;
+  }
+  .libraryRow .record img {
+    width: 47px;
+    height: 47px;
+  }
+  .libraryRow .record .stamp {
+    font-size: 10px;
+    letter-spacing: -0.3px;
+  }
+  .rowTools button {
+    width: 34px;
+  }
+  #historySearch {
+    font-size: 12px;
+  }
+  .versionRelated button {
+    font-size: 12px;
+    padding: 0 7px;
+  }
+  .versionSummary img {
+    height: 48px;
+    width: 48px;
+  }
+  .versionSummary {
+    padding: 10px;
+    gap: 10px;
+  }
+  #duo {
+    width: 100vw;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+  #duoFacts section {
+    padding: 10px;
+  }
+}
+@media (max-width: 520px) {
+  #duoTools {
+    gap: 2px;
+  }
+  #duoTools button {
+    height: 34px;
+    gap: 5px;
+    padding-inline: 7px;
+  }
+  #duoTools button .icon {
+    height: 15px;
+    width: 15px;
+  }
+}
+@media (max-width: 345px) {
+  #duoTools button {
+    padding-inline: 6px;
+  }
+  #duoTools button .icon {
+    display: none;
+  }
+}

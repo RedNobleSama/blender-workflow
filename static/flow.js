@@ -661,7 +661,7 @@ export function createFlow({
     if (following) selected = chooseStage(j);
     const s = selected;
     const signature = [j.id, s, j.status, j.stopping, ...j.files].join('|');
-    $('#flowTask').textContent = valid(j) ? j.title : '新建任务';
+    $('#flowTask').textContent = valid(j) ? j.annotation?.name || j.title : '新建任务';
     $('#detailStatus').textContent = states[j.status] + ' · ' + j.progress.percent + '%';
     $('#parentJob').hidden = !j.parent;
     setMeter('#detailMeter', j);

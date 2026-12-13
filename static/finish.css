@@ -546,13 +546,13 @@
   margin: 12px 0 0;
 }
 /* The compare handle leaves most of the viewport available for orbiting. */
-#curtain {
+:is(#curtain, #duoCurtain) {
   position: absolute;
   inset: 0;
   z-index: 1;
   pointer-events: none;
 }
-#curtain .dividerTrack {
+:is(#curtain, #duoCurtain) .dividerTrack {
   position: absolute;
   top: 13%;
   bottom: 14%;
@@ -561,7 +561,7 @@
   background: linear-gradient(transparent, #83fff8 14%, #83fff8 86%, transparent);
   filter: drop-shadow(0 0 6px #46fff9cc);
 }
-#split {
+:is(#split, #duoSplit) {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
@@ -573,10 +573,10 @@
   pointer-events: none;
   background: none;
 }
-#split:focus-visible {
+:is(#split, #duoSplit):focus-visible {
   outline: none;
 }
-#split::-webkit-slider-thumb {
+:is(#split, #duoSplit)::-webkit-slider-thumb {
   appearance: none;
   border-radius: 50%;
   background: #103445
@@ -590,7 +590,7 @@
   touch-action: none;
   box-shadow: 0 0 18px #47ddd178;
 }
-#split::-moz-range-thumb {
+:is(#split, #duoSplit)::-moz-range-thumb {
   width: 28px;
   height: 28px;
   background: #1a516b;
@@ -600,7 +600,7 @@
   touch-action: none;
   border-radius: 50%;
 }
-#split:focus-visible::-webkit-slider-thumb {
+:is(#split, #duoSplit):focus-visible::-webkit-slider-thumb {
   outline: 2px solid white;
   outline-offset: 3px;
 }

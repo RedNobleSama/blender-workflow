@@ -1,0 +1,385 @@
+import { createComparison } from './compare.js?v=7';
+
+const $ = (q) => document.querySelector(q);
+const byId = (id) => '/api/jobs/' + id;
+const defaults = { name: '', note: '', favorite: false, revision: 0 };
+export const versionTitle = (j) => j.annotation?.name || j.title;
+const when = (job) => new Date(job.created * 1000).toLocaleString('zh-CN', { hour12: false });
+const bytes = (n) => {
+  if (n >= 1024 ** 3) return (n / 1024 ** 3).toFixed(2) + ' GiB';
+  if (n >= 1024 ** 2) return (n / 1024 ** 2).toFixed(1) + ' MiB';
+  return n ? Math.ceil(n / 1024) + ' KiB' : '0 B';
+};
+const usage = (jobs) =>
+  jobs.length + ' 条 · ' + bytes(jobs.reduce((sum, j) => sum + (j.size_bytes || 0), 0));
+const preview = (j, url) => {
+  const pic = ['preview.png', 'source.png'].find((f) => j.files.includes(f));
+  return pic ? url(j, pic) : '/static/mark.svg';
+};
+function warn(el, message = '') {
+  el.hidden = !message;
+  el.textContent = message;
+}
+
+export function createLibrary({
+  request,
+  historyList,
+  select,
+  busy,
+  labels,
+  modeNames,
+  sourceName,
+  fileURL,
+  toast,
+  finish,
+  current,
+  refreshTitle,
+  apply,
+}) {
+  const drawer = $('#drawer'),
+    editor = $('#versionEditor'),
+    list = $('#jobs'),
+    mode = $('#historyMode'),
+    query = $('#historySearch');
+  const saving = new Set();
+  let jobs = [],
+    records = new Map(),
+    families = new Map(),
+    anchor,
+    session = 0,
+    timer,
+    editing;
+
+  function remember(entries) {
+    // Polling may have started before the last successful note save.
+    for (const j of entries) {
+      const seen = records.get(j.id)?.annotation;
+      if (seen && j.annotation && !j.annotation.unreadable && seen.revision > j.annotation.revision)
+        j.annotation = seen;
+    }
+    jobs = entries;
+    records = new Map(jobs.map((j) => [j.id, j]));
+    families = new Map();
+    for (const job of jobs) {
+      if (families.has(job.id)) continue;
+      const path = new Set();
+      let id = job.id;
+      while (records.get(id)?.parent && !path.has(id) && !families.has(id)) {
+        path.add(id);
+        id = records.get(id).parent;
+      }
+      const root = families.get(id) || id;
+      families.set(job.id, root);
+      for (const k of path) families.set(k, root);
+    }
+  }
+  function inputs(job) {
+    const seen = new Set();
+    while (job?.options.mode === 'finish') {
+      if (seen.has(job.id)) return null;
+      seen.add(job.id);
+      job = records.get(job.parent);
+    }
+    return job || null;
+  }
+  function family(id) {
+    const root = families.get(id);
+    return root ? jobs.filter((j) => families.get(j.id) === root) : [];
+  }
+  const models = (id) => family(id).filter((j) => j.status === 'done' && j.files.includes('model.glb'));
+  function filtered() {
+    const text = query.value.trim().toLowerCase();
+    const source = mode.value === 'family' ? family(anchor) : jobs;
+    return source.filter((j) => {
+      if (
+        text &&
+        ![
+          j.title,
+          j.annotation?.name,
+          j.annotation?.note,
+          j.options.prompt,
+          j.id,
+          modeNames[j.options.mode],
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(text)
+      )
+        return false;
+      switch (mode.value) {
+        case 'favorite':
+          return !!j.annotation?.favorite;
+        case 'open':
+          return j.status !== 'done';
+        case 'finish':
+          return !!j.finish;
+        case 'texture':
+          return j.files.includes('basecolor.png');
+        case 'mesh':
+          return j.files.includes('model.glb');
+        case 'print':
+          return j.files.includes('model.3mf');
+        default:
+          return true;
+      }
+    });
+  }
+  function summary(j) {
+    const o = j.options,
+      f = j.finish;
+    if (f)
+      return [
+        (f.axis && f.axis !== 'max' ? f.axis.toUpperCase() + ' ' : '最长边 ') + f.mm + ' mm',
+        f.ratio && f.ratio !== 100 ? '主体 ' + f.ratio + '%' : '',
+        f.texture ? f.texture / 1024 + 'K 贴图' : '',
+        j.files.includes('model.3mf') ? '3MF' : '',
+        j.triangles ? j.triangles.toLocaleString('en-US') + ' 面' : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    const step = {
+      cutout: j.mask === 'manual' ? '手绘蒙版' : '重新抠图',
+      reconstruct: '复用抠图',
+      blender: '重新导出',
+    }[j.resume_from];
+    return [
+      step || (o.prompt ? sourceName(j) : ''),
+      modeNames[o.mode] +
+        (o.resolution && ['tripo', 'mesh'].includes(o.mode) ? ' ' + o.resolution + '³' : ''),
+      o.prompt && o.seed != null ? '种子 ' + o.seed : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+
+  async function openRecord(id) {
+    const active = session;
+    try {
+      const job = await request(byId(id));
+      if (active !== session) return;
+      if (editor.open) editor.close();
+      drawer.close();
+      select(job);
+      if (innerWidth <= 800) document.querySelector('article').scrollIntoView({ block: 'start' });
+    } catch (e) {
+      warn($('#historyError'), e.message);
+    }
+  }
+  const comparison = createComparison({ request, fileURL, openRecord, versionTitle });
+  $('#compareGroup').onclick = () => comparison.open(models(anchor), anchor);
+
+  function renderItem(wrapper, j) {
+    const row = wrapper.querySelector('.record');
+    const name = versionTitle(j);
+    const active = j.id === current()?.id;
+    wrapper.dataset.job = row.dataset.job = j.id;
+    row.dataset.status = j.status;
+    row.classList.toggle('current', active);
+    wrapper.classList.toggle('selected', active);
+    row.setAttribute('aria-current', String(active));
+    const picture = row.querySelector('img'),
+      src = preview(j, fileURL);
+    if (picture.getAttribute('src') !== src) picture.src = src;
+    row.querySelector('b').textContent = name;
+    row.querySelector('small').textContent = summary(j);
+    row.querySelector('.stamp').textContent = when(j) + ' · ' + bytes(j.size_bytes);
+    const state = row.querySelector('em'),
+      bar = row.querySelector('progress');
+    const p = j.progress?.percent ?? 0;
+    state.textContent = j.stopping
+      ? '正在停止'
+      : {
+          queued: j.ahead ? '排队中 · 前面 ' + j.ahead + ' 个任务' : '等待启动',
+          running: (j.activity?.label || labels[j.stage] || '进行中') + ' · ' + p + '%',
+          failed: '执行失败',
+          cancelled: '已取消',
+          review: '待检查抠图',
+        }[j.status] || '';
+    state.hidden = !state.textContent;
+    bar.hidden = !busy(j);
+    if (j.progress?.indeterminate && !p) bar.removeAttribute('value');
+    else bar.value = p;
+    row.onclick = () => openRecord(j.id);
+    const star = wrapper.querySelector('.favorite'),
+      edit = wrapper.querySelector('.editVersion');
+    const favorite = !!j.annotation?.favorite;
+    star.title = favorite ? '取消收藏' : '收藏';
+    star.setAttribute('aria-pressed', String(favorite));
+    star.setAttribute('aria-label', star.title + ' · ' + name);
+    star.disabled = saving.has(j.id) || !!j.annotation?.unreadable;
+    star.onclick = async () => {
+      star.disabled = true;
+      warn($('#historyError'));
+      try {
+        await save(j, { favorite: !favorite });
+      } catch (e) {
+        warn($('#historyError'), e.message);
+      }
+    };
+    edit.disabled = saving.has(j.id);
+    edit.setAttribute('aria-label', '版本详情与备注 · ' + name);
+    edit.onclick = () => editVersion(j);
+  }
+  function render() {
+    const visible = filtered();
+    const count = visible.filter(busy).length;
+    $('#queueSummary').textContent = count ? count + ' 个任务待完成' : '';
+    $('#fileUsage').textContent = usage(visible);
+    const items = models(anchor);
+    const compare = $('#compareGroup');
+    compare.disabled = items.length < 2;
+    compare.title = compare.disabled
+      ? '同一来源需要至少两个已完成的模型'
+      : '对比同一来源的 ' + items.length + ' 个模型';
+    if (!visible.length) {
+      list.textContent = jobs.length ? '没有符合条件的记录。' : '还没有生成记录。';
+      return;
+    }
+    if (!list.childElementCount) list.replaceChildren();
+    const rows = new Map(Array.from(list.children, (r) => [r.dataset.job, r]));
+    for (const [i, j] of visible.entries()) {
+      const row = rows.get(j.id) || $('#historyItem').content.firstElementChild.cloneNode(true);
+      rows.delete(j.id);
+      renderItem(row, j);
+      if (list.children[i] !== row) list.insertBefore(row, list.children[i] || null);
+    }
+    for (const stale of rows.values()) stale.remove();
+  }
+  function filter() {
+    if (mode.value !== 'family') anchor = current()?.id;
+    render();
+    list.scrollTop = 0;
+  }
+  query.oninput = mode.onchange = filter;
+  async function show(active, first = false) {
+    try {
+      const all = await historyList(true);
+      if (active !== session) return;
+      remember(all);
+      if (first) {
+        list.replaceChildren();
+        query.value = '';
+        mode.value = 'all';
+        anchor = current()?.id;
+        mode.querySelector('[value="family"]').disabled = !anchor;
+        warn($('#historyError'));
+        const version = records.get(anchor);
+        if (version) syncTitle(version);
+      }
+      render();
+      if (first) {
+        drawer.showModal();
+        list.scrollTop = 0;
+      }
+      if (jobs.some(busy) && drawer.open)
+        timer = setTimeout(() => show(active), document.hidden ? 3500 : 1100);
+    } catch (e) {
+      if (first) toast(e.message);
+      else if (active === session && drawer.open) timer = setTimeout(() => show(active), 3500);
+    }
+  }
+  $('#history').onclick = () => show(++session, true);
+  drawer.addEventListener('close', () => {
+    session++;
+    clearTimeout(timer);
+  });
+
+  function syncTitle(job) {
+    if (current()?.id === job.id) {
+      current().annotation = job.annotation;
+      refreshTitle(current());
+    }
+  }
+  async function save(job, patch) {
+    if (saving.has(job.id)) return;
+    saving.add(job.id);
+    try {
+      const { annotation } = await request(byId(job.id) + '/annotation', {
+        ...defaults,
+        ...job.annotation,
+        ...patch,
+      });
+      job.annotation = annotation;
+      const latest = records.get(job.id);
+      if (latest) latest.annotation = annotation;
+      syncTitle(job);
+    } finally {
+      saving.delete(job.id);
+      if (drawer.open) render();
+    }
+  }
+  function editVersion(job) {
+    // Preserve this revision while later history polls update the list.
+    editing = { ...job, annotation: { ...defaults, ...job.annotation } };
+    const a = editing.annotation;
+    $('#versionThumb').src = preview(job, fileURL);
+    $('#originalTitle').textContent = job.title;
+    $('#versionId').textContent = job.id;
+    $('#versionSize').textContent = summary(job) + ' · ' + bytes(job.size_bytes);
+    $('#versionName').value = a.name;
+    $('#versionNote').value = a.note;
+    $('#versionFavorite').checked = a.favorite;
+    $('#familyInfo').textContent = usage(family(job.id));
+    const source = inputs(job);
+    $('#copyInputs').hidden = !source || !(source.options.prompt || source.files.includes('source.png'));
+    $('#copyFinish').hidden = !job.finish || !records.has(job.parent);
+    $('#designPack').hidden =
+      job.status !== 'done' || !['model.glb', 'model.blend'].every((f) => job.files.includes(f));
+    $('#packFromHistory').href = fileURL(job, 'design.zip');
+    for (const c of $('#annotationForm').elements) c.disabled = !!a.unreadable;
+    warn($('#versionError'), a.unreadable ? '版本备注文件不可读，已保留原文件。' : '');
+    editor.showModal();
+  }
+  function leaveEditor() {
+    editor.close();
+    drawer.close();
+  }
+  $('#familyJump').onclick = () => {
+    anchor = editing.id;
+    mode.value = 'family';
+    query.value = '';
+    filter();
+    editor.close();
+  };
+  $('#copyInputs').onclick = () => {
+    const source = inputs(editing);
+    if (!source) return;
+    leaveEditor();
+    apply(source);
+  };
+  $('#copyFinish').onclick = async () => {
+    const draft = editing;
+    try {
+      const [job, source] = await Promise.all([draft.id, draft.parent].map((id) => request(byId(id))));
+      if (!editor.open || draft !== editing) return;
+      leaveEditor();
+      await finish.open(source, job.finish);
+    } catch (e) {
+      if (editor.open) warn($('#versionError'), e.message);
+      else toast(e.message);
+    }
+  };
+  $('#annotationForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const job = editing;
+    if (saving.has(job.id) || job.annotation.unreadable) return;
+    editor.querySelector('.close').disabled = true;
+    for (const el of editor.querySelectorAll('input,textarea,button')) el.disabled = true;
+    try {
+      await save(job, {
+        name: $('#versionName').value,
+        note: $('#versionNote').value,
+        favorite: $('#versionFavorite').checked,
+      });
+      editor.close();
+    } catch (error) {
+      warn($('#versionError'), error.message);
+    } finally {
+      for (const el of editor.querySelectorAll('input,textarea,button')) el.disabled = false;
+    }
+  };
+  editor.addEventListener('cancel', (event) => {
+    if (saving.has(editing?.id)) event.preventDefault();
+  });
+  return { inputs, remember };
+}

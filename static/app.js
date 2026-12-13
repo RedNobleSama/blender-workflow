@@ -1,6 +1,7 @@
-import { createViewer } from './viewer.min.js?v=6';
-import { createFlow } from './flow.js?v=6';
-import { createFinish } from './finish.js?v=6';
+import { createViewer } from './viewer.min.js?v=7';
+import { createFlow } from './flow.js?v=7';
+import { createFinish } from './finish.js?v=7';
+import { createLibrary, versionTitle } from './library.js?v=7';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
 const token = $('meta[name="studio-token"]').content;
@@ -30,6 +31,7 @@ const names = {
   'model.3mf': '打印模型',
   'raw.ply': '原始三维网格',
   'forma-3d.zip': '网格与参考图',
+  'design.zip': '设计包',
   'job.json': '参数记录',
   'run.log': '任务日志',
 };
@@ -715,11 +717,14 @@ function sourceName(job) {
     return job.options.engine === 'sd15' ? 'Colab SD 1.5' : 'Colab SDXL';
   return '本地 CPU';
 }
+function renderTitle(job) {
+  $('#title').textContent = versionTitle(job);
+  $('#title').title = job.annotation?.name ? job.annotation.name + '\n' + job.title : job.title;
+}
 function render(job) {
   const hasModel = job.files.includes('model.glb');
   const hasSource = job.files.includes('source.png');
-  $('#title').textContent = job.title;
-  $('#title').title = job.title;
+  renderTitle(job);
   $('#resultThumb').hidden = !hasSource && !job.files.includes('preview.png');
   if (!$('#resultThumb').hidden)
     $('#resultPhoto').src = fileURL(job, hasSource ? 'source.png' : 'preview.png');
@@ -774,6 +779,8 @@ function render(job) {
     'preview.png',
     'raw.ply',
   ].filter((f) => job.files.includes(f));
+  if (job.status === 'done' && hasModel && job.files.includes('model.blend'))
+    files.unshift('design.zip');
   if (job.mask_ready) files.push('mask.png');
   if (hasSource && job.options.resolution && files.includes('cutout.png') && files.includes('raw.ply'))
     files.push('forma-3d.zip');
@@ -800,16 +807,6 @@ function render(job) {
   if (activeFile !== preferred && (!pinned || !activeFile || !job.files.includes(activeFile)))
     display(preferred);
 }
-function generationInputs(job) {
-  if (job.options.mode !== 'finish') return job;
-  const records = new Map(historyJobs.map((j) => [j.id, j]));
-  const seen = new Set();
-  while (job?.options.mode === 'finish' && !seen.has(job.id)) {
-    seen.add(job.id);
-    job = records.get(job.parent);
-  }
-  return job && !seen.has(job.id) ? job : null;
-}
 function select(job, fill = true) {
   clearTimeout(pollTimer);
   current = job;
@@ -817,7 +814,7 @@ function select(job, fill = true) {
   pinned = false;
   compare = job.status === 'review';
   busyBeforeReview = false;
-  if (fill) fillForm(generationInputs(job));
+  if (fill) fillForm(library.inputs(job));
   activeFile = null;
   history.replaceState(null, '', '#' + job.id);
   render(job);
@@ -862,147 +859,25 @@ async function historyList(full = false) {
   return jobs;
 }
 $('#health').onclick = () => $('#system').showModal();
-let historyJobs = [];
-function filterHistory() {
-  const query = $('#historySearch').value.trim().toLowerCase(),
-    mode = $('#historyMode').value;
-  const parents = new Map(historyJobs.map((j) => [j.id, j.parent]));
-  function root(id) {
-    const seen = new Set();
-    while (parents.get(id) && !seen.has(id)) {
-      seen.add(id);
-      id = parents.get(id);
-    }
-    return id;
-  }
-  const origin = root(current?.id);
-  return historyJobs.filter((j) => {
-    if (
-      ![j.title, j.options.prompt, j.id, modeNames[j.options.mode]]
-        .join(' ')
-        .toLowerCase()
-        .includes(query)
-    )
-      return false;
-    if (mode === 'family') return origin === root(j.id);
-    if (mode === 'open') return j.status !== 'done';
-    if (mode === 'finish') return !!j.finish;
-    if (mode === 'texture') return j.files.includes('basecolor.png');
-    if (mode === 'mesh') return j.files.includes('model.glb');
-    if (mode === 'print') return j.files.includes('model.3mf');
-    return true;
-  });
-}
-$('#historySearch').oninput = $('#historyMode').onchange = () => renderHistory(filterHistory());
-let historyRefresh,
-  historySession = 0;
-function renderHistory(jobs) {
-  const list = $('#jobs'),
-    activeCount = jobs.filter(busy).length;
-  $('#queueSummary').textContent = activeCount ? activeCount + ' 个任务待完成' : '';
-  if (!jobs.length) {
-    list.textContent = historyJobs.length ? '没有符合条件的记录。' : '还没有生成记录。';
-    return;
-  }
-  const items = new Map(Array.from(list.querySelectorAll('button'), (r) => [r.dataset.job, r]));
-  for (const [i, j] of jobs.entries()) {
-    const row = items.get(j.id) || document.createElement('button');
-    items.delete(j.id);
-    row.dataset.job = j.id;
-    row.dataset.status = j.status;
-    row.className = 'record' + (j.id === current?.id ? ' current' : '');
-    if (!row.childElementCount) {
-      const img = document.createElement('img');
-      img.alt = '';
-      img.loading = 'lazy';
-      const body = document.createElement('span');
-      for (const tag of ['b', 'small', 'em', 'progress']) body.append(document.createElement(tag));
-      row.append(img, body);
-    }
-    const image = row.querySelector('img');
-    const url = ['preview.png', 'source.png'].find((f) => j.files.includes(f));
-    const src = url ? fileURL(j, url) : '/static/mark.svg';
-    if (image.getAttribute('src') !== src) image.src = src;
-    row.querySelector('b').textContent = j.title;
-    const version = j.resume_from
-      ? {
-          cutout: j.mask === 'manual' ? '手绘蒙版' : '重新抠图',
-          reconstruct: '复用抠图',
-          blender: '重新导出',
-          finish: j.finish?.mm + ' mm' + (j.finish?.package ? ' · 打印文件' : ''),
-        }[j.resume_from]
-      : null;
-    row.querySelector('small').textContent = [
-      version || (j.options.prompt ? sourceName(j) : ''),
-      modeNames[j.options.mode] +
-        (j.options.resolution && ['tripo', 'mesh'].includes(j.options.mode)
-          ? ' ' + j.options.resolution + '³'
-          : ''),
-      new Date(j.created * 1000).toLocaleString('zh-CN', { hour12: false }),
-    ]
-      .filter(Boolean)
-      .join(' · ');
-    const state = row.querySelector('em'),
-      bar = row.querySelector('progress');
-    const p = j.progress?.percent ?? 0;
-    state.textContent = j.stopping
-      ? '正在停止'
-      : {
-          queued: j.ahead ? '排队中 · 前面 ' + j.ahead + ' 个任务' : '等待启动',
-          running: (j.activity?.label || labels[j.stage] || '进行中') + ' · ' + p + '%',
-          failed: '执行失败',
-          cancelled: '已取消',
-          review: '待检查抠图',
-        }[j.status] || '';
-    state.hidden = !state.textContent;
-    bar.hidden = !busy(j);
-    bar.max = 100;
-    bar.setAttribute('aria-label', '任务进度');
-    if (j.progress?.indeterminate && !p) bar.removeAttribute('value');
-    else bar.value = p;
-    row.onclick = async () => {
-      const session = historySession;
-      try {
-        const complete = await request('/api/jobs/' + j.id);
-        if (session !== historySession) return;
-        $('#drawer').close();
-        select(complete);
-      } catch (e) {
-        $('#queueSummary').textContent = e.message;
-      }
-    };
-    if (list.children[i] !== row) list.insertBefore(row, list.children[i] || null);
-  }
-  for (const stale of items.values()) stale.remove();
-}
-async function showHistory(session, show = false) {
-  try {
-    const jobs = await historyList(true);
-    if (session !== historySession) return;
-    historyJobs = jobs;
-    if (show) {
-      $('#jobs').replaceChildren();
-      $('#historySearch').value = '';
-      $('#historyMode').value = 'all';
-      $('#historyMode [value="family"]').disabled = !current;
-    }
-    renderHistory(filterHistory());
-    if (show) {
-      $('#drawer').showModal();
-      $('#jobs').scrollTop = 0;
-    }
-    if (jobs.some(busy) && $('#drawer').open)
-      historyRefresh = setTimeout(() => showHistory(session), document.hidden ? 3500 : 1100);
-  } catch (e) {
-    if (show) toast(e.message);
-    else if (session === historySession && $('#drawer').open)
-      historyRefresh = setTimeout(() => showHistory(session), 3500);
-  }
-}
-$('#history').onclick = () => showHistory(++historySession, true);
-$('#drawer').addEventListener('close', () => {
-  historySession++;
-  clearTimeout(historyRefresh);
+const library = createLibrary({
+  request,
+  historyList,
+  select,
+  busy,
+  labels,
+  modeNames,
+  sourceName,
+  fileURL,
+  toast,
+  finish,
+  current: () => current,
+  refreshTitle: renderTitle,
+  apply: (job) => {
+    fillForm(job);
+    if (innerWidth <= 800) scrollToSection('aside');
+    if (kind !== 'upload') $('#prompt').focus();
+    toast('已套用输入和生成参数。重建默认在本机执行，确认后再生成。');
+  },
 });
 $$('.close').forEach((b) => (b.onclick = () => b.closest('dialog').close()));
 $$('dialog').forEach(
@@ -1017,7 +892,7 @@ $$('dialog').forEach(
 );
 async function start() {
   const jobs = await historyList();
-  historyJobs = jobs;
+  library.remember(jobs);
   const key = location.hash.slice(1);
   let chosen = jobs.find((j) => j.id === key);
   if (!chosen && /^\d{8}-\d{6}-[a-f0-9]{6}$/.test(key)) {
@@ -1029,9 +904,9 @@ async function start() {
   }
   chosen ||= jobs[0];
   // A bookmarked edit can refer to an input outside the most recent 60 jobs.
-  if (chosen && jobs.length >= 60 && !generationInputs(chosen)) {
+  if (chosen && jobs.length >= 60 && !library.inputs(chosen)) {
     try {
-      historyJobs = await historyList(true);
+      library.remember(await historyList(true));
     } catch {
       toast('未能读取较早的生成参数，仍可查看当前模型。');
     }

@@ -1,5 +1,5 @@
 import { createAudit } from './audit.js?v=6';
-import { createViewer } from './viewer.min.js?v=6';
+import { createViewer } from './viewer.min.js?v=7';
 
 const $ = (q) => document.querySelector(q);
 const all = (q) => Array.from(document.querySelectorAll(q));
@@ -363,7 +363,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     if (dialog.open) return;
     const revision = ++session;
     job = source;
-    $('#finishName').textContent = job.title;
+    $('#finishName').textContent = job.annotation?.name || job.title;
     $('#finishLoading').textContent = '正在检查网格…';
     $('#finishLoading').hidden = false;
     $('#finishBody').hidden = true;

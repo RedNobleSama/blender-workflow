@@ -1,0 +1,83 @@
+"""Opt-in, offline Chromium regression. A scratch server never reads the user's jobs."""
+
+import os
+import shutil
+import subprocess
+from threading import Thread
+
+import pytest
+from werkzeug.serving import make_server
+
+from pipeline import finish, library, server, workflow
+from tests.test_finish import V, glb, params, parent
+
+
+@pytest.mark.skipif(os.getenv("FORMA_TEST_UI") != "1", reason="optional Chrome and playwright-core")
+def test_version_workflow(tmp_path):
+    browser = os.getenv("FORMA_CHROME") or next(
+        (
+            path
+            for name in ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser")
+            if (path := shutil.which(name))
+        ),
+        None,
+    )
+    assert browser, "Set FORMA_CHROME to a local Chrome/Chromium executable."
+    root = workflow.ROOT
+    assert (root / "frontend/node_modules/playwright-core").is_dir(), (
+        "Run npm ci in frontend/ first."
+    )
+
+    def tetrahedron(points):
+        # The geometry reader needs only a single mesh. An actual viewer also
+        # needs a scene and POSITION bounds in glTF's Y-up coordinate system.
+        def scene(doc):
+            doc.update(scenes=[{"nodes": [0]}], scene=0)
+            p = points[:, [0, 2, 1]].copy()
+            p[:, 2] *= -1
+            doc["accessors"][0].update(min=p.min(axis=0).tolist(), max=p.max(axis=0).tolist())
+
+        return glb(points, change=scene)
+
+    sample = parent(tmp_path, tetrahedron(V))
+    choices = []
+    for size in (40, 80):
+        job = workflow.Job.refine(
+            sample.data, params(sample.folder / "model.glb", mm=size), root=tmp_path
+        )
+        job.perform("inspect")
+        # Use a real binary GLB in metres. The two tetrahedra differ only in scale.
+        (job.folder / "model.glb").write_bytes(tetrahedron(V * (size / 4000)))
+        report = finish.inspect_result(job.folder, job.data["finish"], job.data["input_report"])
+        job.publish_report(report)
+        job.persist(
+            status="done", stage="blender", files=job.media(), stats={"vertices": 4, "triangles": 4}
+        )
+        choices.append(job)
+    app = server.create_app(tmp_path)
+    with make_server("127.0.0.1", 0, app, threaded=True) as local:
+        thread = Thread(target=local.serve_forever, daemon=True)
+        thread.start()
+        try:
+            run = subprocess.run(
+                [
+                    "node",
+                    root / "frontend/check.mjs",
+                    browser,
+                    f"http://127.0.0.1:{local.server_port}",
+                    sample.folder.name,
+                    *(job.folder.name for job in choices),
+                ],
+                cwd=root,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=105,
+            )
+            assert run.returncode == 0, run.stdout + run.stderr
+        finally:
+            local.shutdown()
+            thread.join(timeout=5)
+    assert len(list(tmp_path.iterdir())) == 3
+    assert library.annotation(choices[-1].folder)["favorite"] is True
+    assert library.annotation(sample.folder)["revision"] == 0

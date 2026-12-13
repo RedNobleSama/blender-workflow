@@ -1,0 +1,89 @@
+<template id="historyItem">
+  <div class="libraryRow">
+    <button class="record">
+      <img alt="" loading="lazy">
+      <span><b></b><small></small><small class="stamp"></small><em></em><progress max="100" aria-label="任务进度"></progress></span>
+    </button>
+    <div class="rowTools">
+      <button class="favorite" aria-pressed="false">{{ icon('star') }}</button>
+      <button class="editVersion" aria-haspopup="dialog" title="版本详情与备注">{{ icon('notebook-pen') }}</button>
+    </div>
+  </div>
+</template>
+<dialog id="versionEditor" aria-labelledby="versionHeading">
+  <div class="heading">
+    <h2 id="versionHeading">版本详情</h2>
+    <button class="plain close" aria-label="关闭版本详情">{{ icon('x') }}</button>
+  </div>
+  <div class="versionSummary">
+    <img id="versionThumb" alt="">
+    <div><b id="originalTitle"></b><span id="versionId"></span><span id="versionSize"></span></div>
+  </div>
+  <form id="annotationForm">
+    <label for="versionName">版本名称 <small>留空使用原任务标题</small></label>
+    <input id="versionName" autocomplete="off" maxlength="60" placeholder="例如 80 mm · 原面数 · 第一版">
+    <label for="versionNote">设计与试印备注 <small>仅保存在本机</small></label>
+    <textarea id="versionNote" rows="4" maxlength="500" placeholder="记录改动、喷嘴、材料、支撑和实测尺寸…"></textarea>
+    <div class="editActions">
+      <label><input id="versionFavorite" type="checkbox">收藏此版本</label>
+      <button type="submit" id="saveVersion" class="dark">{{ icon('check') }}保存</button>
+    </div>
+    <p id="versionError" role="alert" hidden></p>
+  </form>
+  <div class="versionRelated">
+    <div><h3>{{ icon('git-branch') }}同一来源</h3><span id="familyInfo"></span></div>
+    <div>
+      <button id="familyJump" class="border">{{ icon('layers-3') }}查看同源</button>
+      <button id="copyInputs" class="border">{{ icon('copy') }}套用生成参数</button>
+      <button id="copyFinish" class="border" hidden>{{ icon('sliders-horizontal') }}套用修整参数</button>
+    </div>
+  </div>
+  <div id="designPack">
+    <a id="packFromHistory" class="border" download>{{ icon('file-archive') }}下载设计包</a>
+    <small>包含本版工程、模型、预览及已有的贴图、打印文件和检查报告。</small>
+  </div>
+</dialog>
+<dialog id="duo" aria-labelledby="duoTitle">
+  <div class="heading">
+    <h2 id="duoTitle">同源版本对比</h2>
+    <span id="duoTotal"></span>
+    <button class="plain close" aria-label="关闭版本对比">{{ icon('x') }}</button>
+  </div>
+  <div id="versionPickers">
+    <label class="leftSide"><b>A</b><select id="leftVersion" aria-label="左侧模型 A"></select></label>
+    <button id="swapVersions" title="交换左右模型" aria-label="交换左右模型" class="border">{{ icon('arrow-left-right') }}</button>
+    <label class="rightSide"><b>B</b><select id="rightVersion" aria-label="右侧模型 B"></select></label>
+  </div>
+  <div id="duoGrid">
+    <div id="duoStage">
+      <div id="duoCanvas"></div>
+      <div id="duoCurtain" hidden>
+        <div class="dividerTrack"></div>
+        <input type="range" id="duoSplit" min="0" max="100" value="50" aria-label="A 和 B 的分界线">
+      </div>
+      <div id="duoPictures" hidden>
+        <img alt="A 渲染预览"><img alt="B 渲染预览">
+      </div>
+      <div id="duoTags" hidden>
+        <span class="leftSide">A <span></span></span><span class="rightSide">B <span></span></span>
+      </div>
+      <div id="duoTools" hidden>
+        <button id="pairLayout" aria-pressed="false" title="并排查看完整模型">{{ icon('columns-2') }}并排</button>
+        <button id="trueScale" aria-pressed="false" title="切换按毫米同比例显示">{{ icon('ruler') }}同比例</button>
+        <button id="duoWire" aria-pressed="false">{{ icon('waypoints') }}线框</button>
+        <button id="duoHome">{{ icon('focus') }}复位</button>
+      </div>
+      <div id="duoLoading" role="status">正在载入两个版本…</div>
+    </div>
+    <div id="duoFacts">
+      {% for side in ['left', 'right'] %}
+      <section class="{{ side }}Side">
+        <div><b>{{ 'A' if side == 'left' else 'B' }}</b><strong></strong></div>
+        <dl></dl>
+        <button class="border viewChoice" data-side="{{ side }}">打开此版本 {{ icon('arrow-up-right') }}</button>
+      </section>
+      {% endfor %}
+    </div>
+  </div>
+  <div id="duoCaption"><span id="duoHint" role="status"></span><span id="faceDelta"></span></div>
+</dialog>

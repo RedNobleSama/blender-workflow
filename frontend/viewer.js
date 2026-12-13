@@ -208,8 +208,10 @@ export function createViewer(host) {
   const paths = host.parentElement.querySelectorAll('.axis path');
   const labels = host.parentElement.querySelectorAll('.axis text');
   let cutting = null,
+    sideBySide = false,
     comparison,
     compareMesh,
+    secondStage,
     overlay,
     steep,
     defects,
@@ -229,7 +231,7 @@ export function createViewer(host) {
     if (!asset) return;
     if (comparison && cutting !== null) {
       const { clientWidth: w, clientHeight: h } = host;
-      const x = Math.round(w * cutting);
+      const x = Math.round(w * (sideBySide ? 0.5 : cutting));
       renderer.setScissorTest(true);
       for (const [show, left, width] of [
         [true, 0, x],
@@ -237,9 +239,16 @@ export function createViewer(host) {
       ]) {
         comparison.visible = show;
         asset.visible = !show;
+        if (secondStage) {
+          const floor = stage.floor.visible || secondStage.floor.visible;
+          stage.floor.visible = floor && !show;
+          secondStage.floor.visible = floor && show;
+        }
+        if (sideBySide) renderer.setViewport(left, 0, width, h);
         renderer.setScissor(left, 0, width, h);
         renderer.render(scene, camera);
       }
+      if (sideBySide) renderer.setViewport(0, 0, w, h);
       renderer.setScissorTest(false);
     } else renderer.render(scene, camera);
     if (pin && pointOfInterest) {
@@ -298,11 +307,11 @@ export function createViewer(host) {
 
   // Find the closest framing that fits the silhouette and the full projected
   // platform in the space between the top and bottom toolbars.
-  function measure(radius, y) {
+  function measure(radius, y, parts = meshes) {
     samples = [];
     const point = new THREE.Vector3();
     const add = (floor) => samples.push([point.dot(right), point.dot(up), point.dot(direction), floor]);
-    for (const { mesh, geometry } of meshes) {
+    for (const { mesh, geometry } of parts) {
       const positions = geometry.attributes.position;
       const stride = Math.max(1, Math.floor(positions.count / 3500));
       for (let i = 0; i < positions.count; i += stride) {
@@ -328,6 +337,7 @@ export function createViewer(host) {
     pendingHome = false;
     const ratio = reset ? 1 : controls.getDistance() / baseline;
     renderer.setSize(w, h, false);
+    const viewWidth = sideBySide ? w / 2 : w;
     const k = 0.5 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const top = THREE.MathUtils.clamp(82 / h, 0.115, 0.19);
     const bottom = THREE.MathUtils.clamp(93 / h, 0.125, 0.23);
@@ -347,7 +357,7 @@ export function createViewer(host) {
         minY = Math.min(minY, y * scale);
         if (!floor) foot = Math.min(foot, y * scale);
       }
-      if (maxY - foot > 0.61 || maxY - minY > 1 - top - bottom || width > (0.45 * w) / h) {
+      if (maxY - foot > 0.61 || maxY - minY > 1 - top - bottom || width > (0.45 * viewWidth) / h) {
         lo = distance;
       } else {
         hi = distance;
@@ -355,7 +365,7 @@ export function createViewer(host) {
       }
     }
     baseline = hi;
-    camera.setViewOffset(w, h, 0, h * offset, w, h);
+    camera.setViewOffset(viewWidth, h, 0, h * offset, viewWidth, h);
     if (reset) {
       closeup = false;
       controls.target.set(0, 0, 0);
@@ -566,6 +576,8 @@ export function createViewer(host) {
     spin(false);
     clearGlow();
     cutting = null;
+    sideBySide = false;
+    if (secondStage) secondStage.floor.visible = false;
     if (comparison) {
       scene.remove(comparison);
       resetMesh(compareMesh);
@@ -730,9 +742,56 @@ export function createViewer(host) {
     }
     return true;
   }
-  function curtain(position) {
+  // Two independently exported models. The GLBs already carry their chosen
+  // orientation. Align their bases using either metres or individual extents.
+  function pairScale(physical, reset = false) {
+    if (!asset || !comparison || !compareMesh) return;
+    const roots = [asset, comparison];
+    const boxes = roots.map((root) => {
+      orient(root, 'upright');
+      return new THREE.Box3().setFromObject(root);
+    });
+    const sizes = boxes.map((box) => box.getSize(new THREE.Vector3()));
+    const extents = sizes.map((size) => Math.max(size.x, size.y, size.z));
+    if (!extents.every((n) => Number.isFinite(n) && n > 0)) throw new Error('无效的版本尺寸');
+    const factors = extents.map((n) => 2 / (physical ? Math.max(...extents) : n));
+    const envelope = new THREE.Vector3();
+    sizes.forEach((size, i) => envelope.max(size.multiplyScalar(factors[i])));
+    const base = -envelope.y / 2;
+    roots.forEach((root, i) => {
+      const center = boxes[i].getCenter(new THREE.Vector3());
+      root.scale.setScalar(factors[i]);
+      root.position.copy(center).multiplyScalar(-factors[i]);
+      root.position.y = base - boxes[i].min.y * factors[i];
+      root.updateMatrixWorld(true);
+    });
+    const y = base - 0.005,
+      radius = Math.max(envelope.x, envelope.z, 1.48) * 0.79;
+    // Render a separate contact shadow for each side of the divider.
+    if (!secondStage) {
+      secondStage = makeStage();
+      scene.add(secondStage.floor);
+    }
+    secondStage.floor.visible = false;
+    comparison.visible = false;
+    asset.visible = true;
+    stage.fit(renderer, scene, radius, y);
+    const visible = stage.floor.visible;
+    stage.floor.visible = false;
+    asset.visible = false;
+    comparison.visible = true;
+    secondStage.fit(renderer, scene, radius, y);
+    stage.floor.visible = visible;
+    asset.visible = true;
+    comparison.visible = false;
+    measure(radius, y, [...meshes, compareMesh]);
+    resize(reset);
+  }
+  function curtain(position, pair = false) {
     cutting = position;
-    draw();
+    if (pair === sideBySide) return draw();
+    sideBySide = pair;
+    resize();
   }
   return {
     load,
@@ -746,6 +805,7 @@ export function createViewer(host) {
     parts,
     partAt,
     compare,
+    pairScale,
     curtain,
     slope,
     underside,

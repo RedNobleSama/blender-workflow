@@ -13,7 +13,7 @@ from threading import BoundedSemaphore, RLock
 from flask import Flask, abort, jsonify, render_template, request, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException
 
-from . import audit, colab, finish, geometry, printing
+from . import audit, colab, finish, geometry, library, printing
 from .workflow import BLENDER, ID_RE, ROOT, RUNS, Job, Options, installed, read_job
 
 
@@ -28,6 +28,7 @@ def create_app(runs: Path = RUNS):
     pending = {}
     queue_lock = RLock()
     analyze_lock = RLock()
+    annotation_lock = RLock()
     audit_slot = BoundedSemaphore(1)
     token = secrets.token_urlsafe(24)
 
@@ -71,6 +72,7 @@ def create_app(runs: Path = RUNS):
         state = read_job(runs / key)
         if state.get("id") != key:
             abort(404, "任务记录无效。")
+        state["annotation"] = library.annotation(runs / key)
         with queue_lock:
             if key in pending and state["status"] in {"queued", "running"}:
                 state["can_cancel"] = True
@@ -103,6 +105,7 @@ def create_app(runs: Path = RUNS):
                 "id",
                 "created",
                 "title",
+                "annotation",
                 "parent",
                 "status",
                 "options",
@@ -119,8 +122,13 @@ def create_app(runs: Path = RUNS):
             for key in ids:
                 job = get_job(key)
                 record = {k: job[k] for k in fields if k in job}
+                record["size_bytes"] = library.size_bytes(runs / key)
+                record["triangles"] = job.get("stats", {}).get("triangles")
                 if "finish" in job:
-                    record["finish"] = {k: job["finish"][k] for k in ("mm", "package")}
+                    record["finish"] = {
+                        k: job["finish"].get(k)
+                        for k in ("mm", "axis", "ratio", "package", "texture")
+                    }
                 recent.append(record)
         else:
             recent = [get_job(key) for key in ids[:60]]
@@ -130,6 +138,23 @@ def create_app(runs: Path = RUNS):
     @app.get("/api/jobs/<key>")
     def status(key):
         return jsonify(get_job(key))
+
+    @app.post("/api/jobs/<key>/annotation")
+    def annotate(key):
+        request.max_content_length = library.MAX_ANNOTATION
+        if request.content_length and request.content_length > library.MAX_ANNOTATION:
+            abort(400, "请缩短名称或备注。")
+        get_job(key)
+        try:
+            with annotation_lock:
+                data = library.update(runs / key, request.get_json(silent=True))
+            return jsonify(annotation=data)
+        except library.Conflict as exc:
+            abort(409, str(exc))
+        except (ValueError, RecursionError) as exc:
+            abort(400, str(exc) if isinstance(exc, ValueError) else "请检查版本信息。")
+        except OSError:
+            abort(500, "本地保存失败，请检查目录权限和磁盘空间。")
 
     @app.post("/api/colab/check")
     def check_colab():
@@ -325,6 +350,19 @@ def create_app(runs: Path = RUNS):
         job = get_job(key)
         if (runs / key / name).is_symlink():
             abort(404)
+        if name == "design.zip":
+            try:
+                bundle = library.design_archive(runs / key, job)
+            except ValueError as exc:
+                abort(400, str(exc))
+            except OSError:
+                abort(500, "生成文件包失败，请检查版本文件和可用空间。")
+            return send_file(
+                bundle,
+                mimetype="application/zip",
+                as_attachment=True,
+                download_name=f"forma-{key}-design.zip",
+            )
         if name == "forma-3d.zip":
             members = ("source.png", "cutout.png", "raw.ply")
             resolution = job["options"].get("resolution")
