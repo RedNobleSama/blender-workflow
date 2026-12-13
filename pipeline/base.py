@@ -234,8 +234,7 @@ def _inside(triangles, edges):
     return [tri for i, tri in enumerate(triangles) if marked[i]]
 
 
-def seal(model, rings, expected, triangulate):
-    """Use Blender's constrained Delaunay on the rim, retaining original IDs."""
+def _triangulate_rims(model, rings, triangulate):
     ids = [i for ring in rings for i in ring]
     mapping = {key: i for i, key in enumerate(ids)}
     edges = {
@@ -262,9 +261,78 @@ def seal(model, rings, expected, triangulate):
             raise RimError(INVALID_RIM)
         triangles.append(tri if area > 0 else tri[::-1])
     inside = _inside(triangles, edges)
-    total = sum(_area(xy[t]) for t in inside)
+    return np.asarray(ids, dtype=np.int32)[inside].tolist()
+
+
+def _straight_runs(model, rings):
+    """Temporarily skip sub-float-precision bends, without moving 3D vertices."""
+    xy = model.points[:, :2]
+    eps = np.ptp(xy, axis=0).max() * 3e-8
+    shortened, omitted = [], {}
+    for ring in rings:
+        points = xy[ring]
+        u = points - np.roll(points, 1, axis=0)
+        v = np.roll(points, -1, axis=0) - points
+        deviation = np.abs(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0])
+        straight = (deviation <= eps * np.linalg.norm(u + v, axis=1)) & ((u * v).sum(axis=1) > 0)
+        corners = np.flatnonzero(~straight).tolist()
+        if len(corners) < 3:
+            raise RimError(INVALID_RIM)
+        shortened.append([ring[i] for i in corners])
+        for start, stop in zip(corners, corners[1:] + [corners[0] + len(ring)], strict=True):
+            if stop == start + 1:
+                continue
+            a, b = ring[start], ring[stop % len(ring)]
+            skipped = [ring[i % len(ring)] for i in range(start + 1, stop)]
+            line = xy[b] - xy[a]
+            delta = xy[skipped] - xy[a]
+            projection = delta @ line
+            if np.any(
+                np.abs(delta[:, 0] * line[1] - delta[:, 1] * line[0]) > eps * np.linalg.norm(line)
+            ) or np.any(np.diff(np.r_[0, projection, line @ line]) <= 0):
+                raise RimError(INVALID_RIM)
+            omitted[a, b] = skipped
+    return shortened, omitted
+
+
+def _restore_runs(triangles, omitted):
+    """Split cap faces at every original rim ID so no T-junctions remain."""
+    pending = list(triangles)
+    result = []
+    while pending:
+        tri = pending.pop()
+        for k in range(3):
+            a, b, c = tri[k:] + tri[:k]
+            skipped = omitted.pop((a, b), None)
+            if skipped:
+                pending.extend(
+                    [[i, j, c] for i, j in zip([a] + skipped, skipped + [b], strict=True)]
+                )
+                break
+        else:
+            result.append(tri)
+    if omitted:
+        raise RimError(INVALID_RIM)
+    return result
+
+
+def seal(model, rings, expected, triangulate):
+    """Use Blender's constrained Delaunay on the rim, retaining original IDs."""
+    try:
+        inside = _triangulate_rims(model, rings, triangulate)
+    except RimError:
+        # Float conversion in Blender can reverse nearly collinear slivers on
+        # a circular bevel. Retry on corners and split those edges back exactly.
+        corners, runs = _straight_runs(model, rings)
+        if not runs:
+            raise
+        inside = _restore_runs(_triangulate_rims(model, corners, triangulate), runs)
+    areas = [_area(model.points[t, :2]) for t in inside]
+    if any(a <= 0 for a in areas):
+        raise RimError(INVALID_RIM)
+    total = sum(areas)
     if not inside or not np.isclose(total, expected, rtol=1e-7, atol=0):
         raise RimError(INVALID_RIM)
-    cap = np.asarray(ids, dtype=np.int32)[inside][:, ::-1]
+    cap = np.asarray(inside, dtype=np.int32)[:, ::-1]
     model.faces = np.vstack((model.faces, cap))
     return model

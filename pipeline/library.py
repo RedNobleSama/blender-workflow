@@ -21,6 +21,7 @@ DESIGN_FILES = (
     "model.3mf",
     "model.stl",
     "mesh-report.json",
+    "repair-report.json",
     "recipe.json",
 )
 

@@ -1,4 +1,4 @@
-import { paintSection } from './viewer.min.js?v=13';
+import { paintSection } from './viewer.min.js?v=15';
 
 const $ = (q) => document.querySelector(q);
 const panel = $('#basePanel'),
@@ -94,7 +94,15 @@ export function createBase({ request, update, look }) {
           : !(d >= step && d <= limit)
             ? '请输入 0.01 到 ' + limit + ' mm 之间的深度。'
             : '';
-    const params = { digest, keep, pose, axis, mm, base_mm: d };
+    const params = {
+      digest,
+      keep,
+      pose,
+      axis,
+      mm,
+      base_mm: d,
+      ...(config.repair ? { repair: config.repair } : {}),
+    };
     const nextKey = selected ? JSON.stringify([params, problem]) : null;
     if (nextKey !== key) preview(nextKey, params, problem);
     const waiting = selected && !error && !result;

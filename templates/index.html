@@ -15,7 +15,8 @@
 <link rel="stylesheet" href="/static/sheet.css?v=9">
 <link rel="stylesheet" href="/static/outline.css?v=13">
 <link rel="stylesheet" href="/static/hull.css?v=14">
-<script type="module" src="/static/app.js?v=14"></script>
+<link rel="stylesheet" href="/static/repair.css?v=15">
+<script type="module" src="/static/app.js?v=15"></script>
 </head>
 <body>
 <header>
@@ -170,6 +171,7 @@
       <div class="stageTop">
         <div class="tabs" id="tabs" role="group" aria-label="预览内容">
           <button data-file="original.glb" hidden>{{ icon('layers-2') }}原版</button>
+          <button data-file="repaired.glb" hidden title="修复后，尚未减面和切平">{{ icon('wand-sparkles') }}修复后</button>
           <button data-file="model.glb">{{ icon('box') }}3D 模型</button>
           <button data-file="source.png">{{ icon("image") }}<span>参考图</span></button>
           <button data-file="cutout.png">{{ icon("scan") }}抠图</button>
@@ -341,7 +343,7 @@
   <div class="heading"><h2 id="libraryHeading">生成记录</h2><span id="queueSummary"></span><button class="plain close" aria-label="关闭">{{ icon("x") }}</button></div>
   <div id="historyFilters">
     <label>{{ icon('search') }}<input type="search" id="historySearch" aria-label="搜索生成记录" placeholder="搜索名称、提示词、备注或编号"></label>
-    <select id="historyMode" aria-label="筛选记录"><option value="all">全部记录</option><option value="favorite">我的收藏</option><option value="open">未完成</option><option value="retrieve">有云端回执</option><option value="candidates">多张选图</option><option value="hull">三视图</option><option value="mesh">已有模型</option><option value="finish">修整版本</option><option value="texture">已有贴图</option><option value="print">打印文件</option><option value="family">同一来源</option></select>
+    <select id="historyMode" aria-label="筛选记录"><option value="all">全部记录</option><option value="favorite">我的收藏</option><option value="open">未完成</option><option value="retrieve">有云端回执</option><option value="candidates">多张选图</option><option value="hull">三视图</option><option value="mesh">已有模型</option><option value="finish">修整版本</option><option value="repair">修复版本</option><option value="texture">已有贴图</option><option value="print">打印文件</option><option value="family">同一来源</option></select>
   </div>
   <div id="historyInfo">
     <span id="fileUsage" aria-live="polite"></span>
@@ -358,6 +360,7 @@
     <input id="meshFile" type="file" accept=".ply,.zip" hidden>
     <div>{{ icon("box") }}<b id="meshName">点击选择或拖入文件</b><small id="meshHint">Forma ZIP 或彩色 PLY · 最大 32 MiB</small></div>
   </label>
+  <button type="button" class="plain" id="loadRepairExample">{{ icon('wand-sparkles') }}载入修复示例<span>圆环 · 2 处破面，保留中心孔</span></button>
   <p id="meshError" class="error" role="alert" hidden></p>
   <div class="heading">
     <a href="/api/colab/notebook?kind=3d" download>{{ icon("download") }}Colab 3D 笔记本</a>

@@ -1,6 +1,7 @@
+import { createRepair } from './repair.js?v=15';
 import { createAudit } from './audit.js?v=6';
-import { createViewer } from './viewer.min.js?v=13';
-import { createBase } from './base.js?v=13';
+import { createViewer } from './viewer.min.js?v=15';
+import { createBase } from './base.js?v=15';
 
 const $ = (q) => document.querySelector(q);
 const all = (q) => Array.from(document.querySelectorAll(q));
@@ -29,7 +30,8 @@ function decode(encoded, count) {
   const bytes = atob(encoded);
   if (bytes.length !== 2 * count) throw new Error('部件索引长度异常，请重新加载。');
   const ids = new Uint16Array(count);
-  for (let i = 0; i < count; i++) ids[i] = bytes.charCodeAt(2 * i) | (bytes.charCodeAt(2 * i + 1) << 8);
+  for (let i = 0; i < count; i++)
+    ids[i] = bytes.charCodeAt(2 * i) | (bytes.charCodeAt(2 * i + 1) << 8);
   return ids;
 }
 
@@ -79,7 +81,19 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     riskMode = false,
     riskSettings = null,
     lastView = '',
+    repairState = {},
     baseState = {};
+  const repair = createRepair({
+    request,
+    update,
+    look: () => {
+      focus = -1;
+      solo = riskMode = false;
+      audit.clearMarks();
+      $('#basePanel').open = false;
+      viewer?.basePreview(null);
+    },
+  });
   const base = createBase({
     request,
     update,
@@ -101,19 +115,26 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
       focus = -1;
       solo = riskMode = false;
       $('#basePanel').open = false;
+      $('#repairPanel').open = false;
       viewer?.basePreview(null);
+      viewer?.repairPreview(null, null);
       preview();
     },
   });
   const postingState = () => {
     $('#commitFinish').disabled =
-      posting || audit.checking() || baseState.waiting || !$('#finishError').hidden;
+      posting ||
+      audit.checking() ||
+      repairState.waiting ||
+      baseState.waiting ||
+      !$('#finishError').hidden;
     $('#finisher .close').disabled = posting;
     $('#finishSettings').inert = posting;
     form.setAttribute('aria-busy', String(posting));
   };
   function values() {
     return {
+      ...(repair.spec() ? { repair: repair.spec() } : {}),
       digest: report.digest,
       keep: report.parts.filter((p) => retained.has(p.id)).map((p) => p.id),
       pose,
@@ -145,6 +166,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
       row.isolate.title = i === focus && solo ? '返回组合' : '单独查看 ' + name(i);
       row.isolate.setAttribute('aria-label', row.isolate.title);
     }
+    $('#repairLegend').hidden = true;
     if (!ready) return;
     const key = [
       pose,
@@ -176,6 +198,22 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
       focus < 0 &&
       $('#partWire').getAttribute('aria-pressed') !== 'true' &&
       $('#issueNavigator').hidden;
+    const showRepair =
+      !showBase &&
+      !solo &&
+      !riskMode &&
+      focus < 0 &&
+      $('#issueNavigator').hidden &&
+      repairState.preview?.holes.length;
+    viewer.repairPreview(
+      showRepair ? repairState.preview : null,
+      showRepair ? repairState.focus : null,
+    );
+    $('#repairLegend').hidden = !showRepair;
+    if (showRepair) {
+      $('#partScene').textContent = repairState.focus ? '边界定位' : '补洞预览';
+      $('#repairOverview').hidden = !repairState.focus;
+    }
     viewer.basePreview(showBase ? baseState.section : null, baseState.portion);
     if (showBase) $('#partScene').textContent = '切平预览 · ' + baseState.section.base_mm + ' mm';
   }
@@ -264,12 +302,25 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     const config = values();
     const { axis, mm, bed, keep } = config;
     const selected = keep.map((i) => report.parts[i]);
-    const closed = selected.every((p) => p.closed);
+    const sourceClosed = selected.every((p) => p.closed);
     const { result: uncut, gap, error, floor, scale } = measure(selected, pose, axis, mm);
+    repairState = repair.sync(config, !error, ready);
+    if (repairState.chosen) config.repair = repairState.chosen;
+    else delete config.repair;
+    const closed = repairState.after?.closed ?? sourceClosed;
+    const enforce = !!config.repair && closed && requestedPrint;
+    const after = $('#auditAfter');
+    if (enforce && !after.disabled) after.dataset.manual = String(after.checked);
+    if (enforce) after.checked = true;
+    else if (after.disabled) after.checked = after.dataset.manual === 'true';
+    after.disabled = enforce;
+    $('#auditAfterText').textContent = enforce
+      ? '修复后导出打印文件需复核自交和薄处'
+      : '生成后对新网格再检查一次';
     baseState = base.sync(config, uncut, !error, closed, ready);
     const result = baseState.dimensions || uncut;
     $('#footprint .measureLabel span').textContent = baseState.applied ? '切平后预估' : '成品预估';
-    riskSettings = closed && !error ? { pose, floor, scale } : null;
+    riskSettings = sourceClosed && !error ? { pose, floor, scale } : null;
     $('#overhang').disabled = !riskSettings;
     if (!riskSettings) riskMode = false;
     const auditError = audit.sync(config, !error, ready);
@@ -278,8 +329,10 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     const canReduce = main.triangles >= 100;
     if (!canReduce) ratio = 100;
     const estimate =
-      Math.round((main.triangles * ratio) / 100) +
-      selected.slice(1).reduce((n, p) => n + p.triangles, 0);
+      repairState.after && ratio === 100
+        ? repairState.after.triangles
+        : Math.round((main.triangles * ratio) / 100) +
+          selected.slice(1).reduce((n, p) => n + p.triangles, 0);
     $('#estimate').textContent =
       (baseState.applied ? '裁前 ' : '') + (ratio === 100 ? '' : '约 ') + fmt(estimate) + ' 面';
     $('#ratioNote').textContent = canReduce
@@ -317,17 +370,20 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
             : '';
       flag.title = airborne ? '此部件底部距组合最低点的距离' : '';
     });
-    diagnoses(selected, closed);
+    diagnoses(selected, sourceClosed);
     $('#package').disabled = !closed;
     $('#package').checked = closed && requestedPrint;
     $('#publishList').textContent =
+      (config.repair ? '修复 · ' : '') +
       (baseState.applied ? '切平 · ' : '') +
       (closed && requestedPrint ? '3MF + STL' : 'BLEND + GLB');
     $('#packageNote').textContent = !closed
-      ? '请先在 Blender 中修复异常，或排除异常部件。可单独生成模型。'
-      : $('#package').checked
-        ? '仅含几何。导入 Bambu Studio 后选择机型、耗材与支撑。'
-        : '仅保存 Blender 工程、带材质的 GLB 与检查报告。';
+      ? '先在「网格修复」中预览，或排除异常部件。可单独生成模型。'
+      : enforce
+        ? '导出前自动复核修复成品。如发现疑似自交，仅保留模型和报告。'
+        : $('#package').checked
+          ? '仅含几何。导入 Bambu Studio 后选择机型、耗材与支撑。'
+          : '仅保存 Blender 工程、带材质的 GLB 与检查报告。';
     axes.forEach(
       (a, i) =>
         ($('#dim' + a).value =
@@ -356,6 +412,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     setNote(
       '#finishError',
       error ||
+        repairState.error ||
         baseState.error ||
         auditError ||
         (invalidBed ? '请填写完整的可用空间（1 至 5000 mm），或全部清空。' : ''),
@@ -371,7 +428,9 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     $('#partsList').scrollTop = 0;
     form.reset();
     const same = saved?.digest === report.digest;
+    $('#auditAfter').disabled = false;
     audit.init(job, same ? saved : null);
+    repair.init(job, same ? saved : null, !report.closed);
     base.init(job, same ? saved : null);
     retained = new Set(same ? saved.keep : report.parts.map((p) => p.id));
     pose = same ? saved.pose : 'upright';
@@ -392,7 +451,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     const bed = same ? saved.bed : job.finish?.bed;
     $('#checkBed').open = !!bed;
     if (bed) bedInputs.forEach((el, i) => (el.value = bed[i]));
-    $('#diagnosis').open = !report.closed;
+    $('#diagnosis').open = false;
     focus = -1;
     solo = false;
     lastView = '';
@@ -449,6 +508,8 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
   dialog.addEventListener('close', () => {
     session++;
     audit.reset();
+    repair.reset();
+    repairState = {};
     base.reset();
     baseState = {};
     report = ids = undefined;
@@ -471,7 +532,10 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
   $('#keepMain').onclick = () => changeKeep(new Set([0]));
   $('#keepAll').onclick = () => changeKeep(new Set(report.parts.map((p) => p.id)));
   $('#exitSolo').onclick = () => locate(focus, true);
-  $('#partHome').onclick = () => viewer?.home();
+  $('#partHome').onclick = () => {
+    repair.overview();
+    viewer?.home();
+  };
   $('#underView').onclick = () => viewer.underside();
   $('#overhang').onclick = () => {
     audit.clearMarks();
@@ -520,7 +584,8 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     } finally {
       posting = false;
       postingState();
-      if (dialog.open && !baseState.error) $('#commitFinish').disabled = false;
+      if (dialog.open && !baseState.error && !repairState.waiting && !repairState.error)
+        $('#commitFinish').disabled = false;
     }
   };
 
@@ -532,6 +597,20 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     $('#printDims').textContent = dims(r.dimensions_mm);
     $('#printStats').textContent = fmt(r.triangles) + ' 面 · ' + r.parts + ' 个部件 · 仅几何';
     const notes = [];
+    const check = r.print_review;
+    setNote(
+      '#repairReview',
+      check
+        ? '修复复核 · ' +
+            (check.state === 'screened' ? '所测几何项目未命中异常' : '仍需核对') +
+            ' · ' +
+            (r.audit?.intersection_pairs || 0) +
+            ' 对疑似自交 · ' +
+            (r.audit?.thin_faces || 0) +
+            ' 个疑似薄面' +
+            (check.unchecked.length ? '。' + check.unchecked.join('。') : '')
+        : '',
+    );
     if (r.audit?.intersection_pairs)
       notes.push('疑似相交 ' + r.audit.intersection_pairs + ' 对，请在 Blender 中复核。');
     if (r.audit?.thin_faces)

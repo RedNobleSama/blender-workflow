@@ -14,7 +14,19 @@ from threading import BoundedSemaphore, RLock
 from flask import Flask, abort, jsonify, render_template, request, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException
 
-from . import archives, audit, colab, finish, geometry, hull, library, prepare, printing, recovery
+from . import (
+    archives,
+    audit,
+    colab,
+    finish,
+    geometry,
+    hull,
+    library,
+    prepare,
+    printing,
+    recovery,
+    repair,
+)
 from .workflow import BLENDER, ID_RE, ROOT, RUNS, Job, Options, installed, read_job
 
 
@@ -379,6 +391,15 @@ def create_app(runs: Path = RUNS):
         except ValueError as exc:
             abort(400, str(exc))
 
+    @app.get("/api/repair/example")
+    def repair_example():
+        return send_file(
+            BytesIO(repair.example()),
+            mimetype="application/octet-stream",
+            as_attachment=True,
+            download_name="forma-ring.ply",
+        )
+
     @app.get("/api/views/example/<view>")
     def example_view(view):
         if view not in hull.NAMES:
@@ -466,6 +487,28 @@ def create_app(runs: Path = RUNS):
         finally:
             reference_slot.release()
 
+    @app.post("/api/jobs/<key>/repair")
+    def preview_repair(key):
+        request.max_content_length = 64 * 1024
+        job = get_job(key)
+        values = request.get_json(silent=True)
+        if type(values) is not dict or set(values) - {
+            "digest",
+            "keep",
+            "pose",
+            "axis",
+            "mm",
+            "repair",
+        }:
+            abort(400, "请指定部件、尺寸和修复参数。")
+        try:
+            with analyze_lock:
+                model = geometry.read_glb(finish.validate_source(job, runs / key))
+                _, proof = finish.check_repair(model, geometry.analyze(model), values, preview=True)
+                return jsonify(proof)
+        except (ValueError, RecursionError) as exc:
+            abort(400, str(exc))
+
     @app.post("/api/jobs/<key>/base")
     def preview_base(key):
         request.max_content_length = 64 * 1024
@@ -476,8 +519,8 @@ def create_app(runs: Path = RUNS):
         try:
             with analyze_lock:
                 model = geometry.read_glb(finish.validate_source(job, runs / key))
-                settings = finish.recipe(values, geometry.analyze(model))
-                return jsonify(finish.preview_base(model, settings))
+                settings, model, _ = finish.approve(model, geometry.analyze(model), values)
+                return jsonify(finish.checked_base(model, settings))
         except (ValueError, RecursionError) as exc:
             abort(400, str(exc))
 

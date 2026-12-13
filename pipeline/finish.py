@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from pathlib import Path
 
 import numpy as np
 
-from . import base
+from . import base, repair
 from .geometry import analyze, components, overhangs, read_glb
 
 MAX_AUDIT_FACES = 350_000
@@ -26,7 +27,7 @@ def _positive(v, max_value=2000):
     return type(v) in (float, int) and 1 <= v <= max_value and math.isfinite(v)
 
 
-def recipe(values: dict, report: dict) -> dict:
+def recipe(values: dict, report: dict, *, proof=None) -> dict:
     allowed = {
         "digest",
         "keep",
@@ -39,6 +40,7 @@ def recipe(values: dict, report: dict) -> dict:
         "wall",
         "texture",
         "base_mm",
+        "repair",
     }
     if type(values) is not dict or set(values) - allowed:
         raise ValueError("只接受修整面板中的参数。")
@@ -79,18 +81,32 @@ def recipe(values: dict, report: dict) -> dict:
     ):
         raise ValueError("请提供完整的 X、Y、Z 可用空间（毫米）。")
     selected = [report["parts"][k] for k in sorted(keep)]
+    closed = all(p["closed"] for p in selected)
+    if "repair" in values:
+        spec = repair.options(values["repair"], confirmed=True)
+        if (
+            not proof
+            or proof["signature"] != spec["signature"]
+            or report["digest"] != proof["digest"]
+        ):
+            raise ValueError("请重新预览修复方案。")
+        if not proof["changed"]:
+            raise ValueError("当前方案没有修改网格，请选择边界或关闭修复。")
+        closed = proof["after"]["closed"]
     texture = values.get("texture", 0)
     if type(texture) is not int or texture not in (0, 1024, 2048):
         raise ValueError("贴图分辨率仅支持关闭、1K 或 2K。")
     if texture and (not report["colors"] or report["texture"]):
         raise ValueError("基础色烘焙仅用于带顶点色的模型，已有贴图会保留原图。")
     wall = values.get("wall")
+    if wall is None and package and "repair" in values:
+        wall = 1.0
     if wall is not None:
         if type(wall) not in (float, int) or not 0.01 <= wall <= 2000:
             raise ValueError("薄处筛查阈值应在 0.01 到 2000 毫米之间。")
         if sum(p["triangles"] for p in selected) > MAX_AUDIT_FACES:
             raise ValueError("精细检查支持最多 35 万个选中三角面。可先另存减面版本，再检查。")
-    if package and not all(p["closed"] for p in selected):
+    if package and not closed:
         raise ValueError(
             "选中部件含开放边界、异常拓扑或体积方向问题。请修复后再导出打印文件，或仅生成 Blender 版本。"
         )
@@ -106,6 +122,8 @@ def recipe(values: dict, report: dict) -> dict:
         "package": package,
         "bed": bed,
     }
+    if "repair" in values:
+        result["repair"] = spec
     if texture:
         result["texture"] = texture
     if wall is not None:
@@ -116,7 +134,7 @@ def recipe(values: dict, report: dict) -> dict:
     if depth is not None:
         if type(depth) not in (float, int) or not 0.01 <= depth < span[2] * scale:
             raise ValueError("切平深度需至少 0.01 mm 且小于裁前高度。")
-        if not all(p["closed"] for p in selected):
+        if not closed:
             raise ValueError("切平底面需要所选部件全部闭合，请先修复网格。")
         if sum(p["triangles"] for p in selected) > base.MAX_FACES:
             raise ValueError("底面修整支持最多 35 万个选中三角面，请先另存减面版本。")
@@ -183,13 +201,61 @@ def preview_base(model, settings, *, outline=True):
     return result
 
 
+def check_repair(model, report, values, *, preview=False, tick=lambda *_: None):
+    if type(values) is not dict or "repair" not in values:
+        raise ValueError("请指定网格修复参数。")
+    ordinary = {k: v for k, v in values.items() if k not in ("repair", "package", "base_mm")}
+    settings = recipe(ordinary, report)
+    spec = repair.options(values["repair"], confirmed=not preview)
+    parts = [report["parts"][i] for i in settings["keep"]]
+    span = np.max([p["high"] for p in parts], axis=0) - np.min([p["low"] for p in parts], axis=0)
+    scale = scale_to_mm(span[list(POSES[settings["pose"]][0])], settings)
+    frame = [settings[k] for k in ("pose", "axis", "mm")]
+    return repair.plan(
+        model, report, settings["keep"], scale, spec, frame=frame, preview=preview, tick=tick
+    )
+
+
+def approve(model, report, values):
+    proof = None
+    if type(values) is dict and "repair" in values:
+        model, proof = check_repair(model, report, values)
+    return recipe(values, report, proof=proof), model, proof
+
+
+def checked_base(model, settings, *, outline=True):
+    if "repair" in settings:
+        settings = {**settings, "keep": list(range(len(settings["keep"])))}
+    return {**preview_base(model, settings, outline=outline), "digest": settings["digest"]}
+
+
+def execute_repair(folder, settings, tick):
+    model = read_glb(folder / "original.glb")
+    source = analyze(model)
+    repaired, proof = check_repair(model, source, settings, tick=tick)
+    recipe(settings, source, proof=proof)
+    tick(6, "核对顶点、颜色与贴图")
+    temp = folder / ".repair.glb"
+    report = folder / ".repair.tmp"
+    try:
+        proof["repaired_digest"] = repair.write_glb(repaired, temp)
+        report.write_text(json.dumps(proof, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        temp.replace(folder / "repaired.glb")
+        report.replace(folder / "repair-report.json")
+    finally:
+        temp.unlink(missing_ok=True)
+        report.unlink(missing_ok=True)
+    return {k: v for k, v in proof.items() if k != "holes"}
+
+
 def preflight(folder, settings):
     model = read_glb(folder / "original.glb")
     check = analyze(model)
-    recipe(settings, check)
+    settings, model, proof = approve(model, check, settings)
     parts = [check["parts"][i] for i in settings["keep"]]
-    metrics = preview_base(model, settings, outline=False) if "base_mm" in settings else None
+    metrics = checked_base(model, settings, outline=False) if "base_mm" in settings else None
     return {
+        **({"repair": {k: v for k, v in proof.items() if k != "holes"}} if proof else {}),
         **({"base": metrics} if metrics else {}),
         "vertices": check["vertices"],
         "triangles": check["triangles"],
@@ -200,7 +266,7 @@ def preflight(folder, settings):
             np.min([p["low"] for p in parts], axis=0).tolist(),
             np.max([p["high"] for p in parts], axis=0).tolist(),
         ],
-        "closed": all(p["closed"] for p in parts),
+        "closed": proof["after"]["closed"] if proof else all(p["closed"] for p in parts),
         "colors": check["colors"],
         "texture": check["texture"],
     }
@@ -218,6 +284,12 @@ def inspect_result(folder, settings, before):
         raise ValueError("导出时丢失颜色或贴图，已停止发布本次输出。")
     if len(report["parts"]) != before["retained"] or (before["closed"] and not report["closed"]):
         raise ValueError("修整后部件数量或拓扑发生异常，请回到原版本并提高保留比例。")
+    if before.get("repair") and settings["ratio"] == 100 and "base_mm" not in settings:
+        expected = before["repair"]["after"]
+        if any(
+            expected[k] != report[k] for k in ("vertices", "triangles", "closed", *repair.FAULTS)
+        ):
+            raise ValueError("导出结果与修复预览不符，已停止发布。")
     dims = [round(v * 1000, 4) for v in actual]
     parts = report["parts"]
     bed = settings["bed"]
@@ -261,7 +333,6 @@ def inspect_result(folder, settings, before):
 
 
 def prepare_version(previous, folder, values):
-    import json
     import shutil
 
     from .geometry import MAX_GLB
@@ -272,14 +343,55 @@ def prepare_version(previous, folder, values):
     # Freeze the actual mesh before queueing. Re-run the checks on the new copy.
     original = folder / "original.glb"
     shutil.copyfile(origin, original)
-    settings = recipe(values, analyze(read_glb(original)))
+    mesh = read_glb(original)
+    settings, _, _ = approve(mesh, analyze(mesh), values)
     (folder / "recipe.json").write_text(
         json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     return {
-        "stages": ["inspect", "blender"]
+        "stages": ["inspect"]
+        + (["repair"] if "repair" in settings else [])
+        + ["blender"]
         + (["audit"] if settings.get("wall") else [])
         + (["print"] if settings["package"] else []),
         "resume_from": "finish",
         "finish": settings,
+    }
+
+
+def print_review(settings, result):
+    """Keep measured checks separate from machine, slicer and material decisions."""
+    audit = result.get("audit")
+    blockers = []
+    warnings = []
+    pending = []
+    if not result["closed"]:
+        blockers.append("网格未闭合或有拓扑异常")
+    if audit is None:
+        pending.append("自交与薄处未筛查")
+    else:
+        if audit["intersection_pairs"]:
+            (blockers if settings.get("repair") else warnings).append(
+                f"疑似自交 {audit['intersection_pairs']} 对"
+            )
+        if audit["thin_faces"]:
+            warnings.append(f"{audit['thin_faces']} 个面命中 {audit['wall_mm']:g} mm 薄处筛查")
+        if audit["sampled_faces"] < result["triangles"]:
+            pending.append("部分三角面未测薄处")
+    if result["fits"] is False:
+        warnings.append("尺寸超出填写的可用空间")
+    elif result["fits"] is None:
+        pending.append("未填写可用空间")
+    if result["floating"]:
+        warnings.append(f"{result['floating']} 个部件悬空")
+    if result.get("base") and not result["base"]["patches"]:
+        warnings.append("未测得平面底部")
+    if (result.get("overhang") or {}).get("triangles"):
+        warnings.append("存在悬垂面，请核对支撑与桥接")
+    return {
+        "state": "blocked" if blockers else "review" if warnings or pending else "screened",
+        "blockers": blockers,
+        "warnings": warnings,
+        "unchecked": pending,
+        "next": "在 Bambu Studio 中选定实际机型、喷嘴与耗材，复核首层、支撑及逐层切片。",
     }

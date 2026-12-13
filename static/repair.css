@@ -1,0 +1,292 @@
+/* Confirmed geometry changes and live boundary diagnostics */
+#repairPanel[open] summary,
+#repairSummary.on,
+#loadRepairExample {
+  color: var(--cyan);
+}
+#repairSummary {
+  margin-left: auto;
+  color: #adc1da;
+}
+.repairCard {
+  color: #d7e6f7;
+  background: linear-gradient(145deg, #0c2836, #0b1526 58%);
+  padding: 13px;
+  border: 1px solid #285264;
+  border-radius: 9px;
+  margin-top: 6px;
+  font-size: 12px;
+  box-shadow: inset 2px 0 #4af5eb33;
+}
+.repairCard button,
+#loadRepairExample {
+  font-size: 12px;
+}
+.repairTop,
+.repairRow,
+.applyRepair,
+.repairHole,
+.repairHole label,
+#repairLegend,
+#loadRepairExample {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.repairTop button,
+.repairRow button {
+  padding: 3px;
+  color: var(--cyan);
+  height: auto;
+}
+.repairTop .icon,
+#loadRepairExample .icon {
+  width: 15px;
+  height: 15px;
+}
+#repairLimit {
+  color: var(--text);
+  background: transparent;
+  padding: 5px 0 5px 8px;
+  border: 0;
+  outline: 0;
+  width: 65px;
+  height: 30px;
+  font: 13px var(--mono);
+}
+#rescanRepair,
+.repairRow strong {
+  margin-right: auto;
+}
+#rescanRepair {
+  margin-right: 0;
+  margin-left: auto;
+}
+#repairFacts {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 0.84fr;
+  gap: 5px;
+  margin-top: 12px;
+}
+.repairTile {
+  color: #9fb3cc;
+  font-size: 11px;
+  min-width: 0;
+  padding: 7px 8px;
+  background: #071321;
+  border: 1px solid #23384e;
+  border-radius: 6px;
+}
+.repairTile output {
+  display: block;
+  color: #e9f4ff;
+  font: 600 12px/1.5 var(--mono);
+  letter-spacing: -0.3px;
+  margin-top: 2px;
+}
+#repairClosed {
+  color: #ffb757;
+}
+#repairClosed.ok {
+  color: var(--mint);
+}
+#repairActions {
+  margin: 8px 0 0;
+  line-height: 1.6;
+  color: var(--mint);
+}
+#repairHoles {
+  margin-top: 10px;
+}
+#repairList {
+  max-height: 169px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.repairHole {
+  box-sizing: border-box;
+  border-left: 2px solid #ffb446;
+  padding: 5px 7px 5px 10px;
+  background: #172134;
+  border-radius: 5px;
+  margin-top: 5px;
+  justify-content: space-between;
+}
+.repairHole[data-state='picked'] {
+  border-color: #34ffbd;
+  background: #103037;
+}
+.repairHole[data-state='blocked'] {
+  border-color: #ff776b;
+}
+.repairHole small {
+  display: block;
+  color: #aabed7;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.repairHole label,
+.applyRepair {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text);
+  flex: 1;
+  min-width: 0;
+}
+.repairHole button {
+  flex: none;
+  min-height: 29px;
+  height: auto;
+  padding: 4px 10px;
+  background: #091627;
+}
+.repairHole button[aria-pressed='true'] {
+  color: var(--cyan);
+  border-color: #2fa59e;
+}
+#repairList[inert] {
+  opacity: 0.6;
+}
+#repairStatus {
+  margin-top: 10px;
+  color: #b6cfe4;
+  line-height: 1.65;
+}
+#repairStatus.issue {
+  color: #ffbf80;
+}
+.applyRepair {
+  padding-top: 9px;
+  margin-top: 9px;
+  border-top: 1px solid #223f50;
+  font-weight: 600;
+  font-size: 13px;
+}
+.applyRepair:has(input:checked) {
+  color: var(--mint);
+}
+.applyRepair:has(input:disabled) {
+  opacity: 0.67;
+}
+#repairPanel .quiet {
+  margin: 4px 0 0;
+  line-height: 1.55;
+  font-size: 11px;
+}
+#repairLegend {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 92px;
+  gap: 7px;
+  white-space: nowrap;
+  font-size: 12px;
+  background: #071424d9;
+  border: 1px solid #2b4358;
+  border-radius: 20px;
+  padding: 7px 15px;
+  color: #edf7ff;
+}
+#repairLegend i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffb446;
+}
+#repairLegend i:nth-child(2) {
+  background: #34ffbd;
+  margin-left: 7px;
+}
+#repairLegend i:nth-child(3) {
+  background: #ff776b;
+  margin-left: 7px;
+}
+#repairLegend button {
+  font-size: 12px;
+  color: var(--cyan);
+  padding-left: 9px;
+  margin-left: 5px;
+  border-left: 1px solid #33566c;
+}
+#loadRepairExample {
+  padding: 9px 10px;
+  background: #0d2837;
+  border: 1px solid #254858;
+  border-radius: 7px;
+  width: 100%;
+  justify-content: flex-start;
+  gap: 6px;
+  height: auto;
+  flex-wrap: wrap;
+}
+#loadRepairExample:hover {
+  border-color: var(--cyan);
+}
+#loadRepairExample span {
+  color: #b3c9dd;
+  font-weight: 400;
+  margin-left: auto;
+}
+@media (max-width: 1120px) {
+  #tabs:has([data-file='repaired.glb']:not([hidden])) button:not(.active) .icon {
+    display: none;
+  }
+}
+@media (max-width: 735px) {
+  #repairLegend {
+    bottom: 53px;
+    padding: 4px 10px;
+    font-size: 11px;
+  }
+  #workspace #tabs:has([data-file='repaired.glb']:not([hidden])) button {
+    padding-inline: 6px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 430px) {
+  .repairCard {
+    padding: 10px;
+  }
+  .repairTile {
+    padding: 6px;
+  }
+  #workspace #tabs:has([data-file='repaired.glb']:not([hidden])) button .icon {
+    display: none;
+  }
+  #workspace #tabs:has([data-file='repaired.glb']:not([hidden])) button {
+    padding-inline: 4px;
+  }
+  #loadRepairExample span {
+    font-size: 11px;
+  }
+}
+@media (max-width: 365px) {
+  #repairFacts {
+    grid-template-columns: 1fr 1.5fr;
+  }
+  .repairTile:last-child {
+    grid-column: span 2;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .repairTop,
+  .repairRow {
+    gap: 5px;
+  }
+  #workspace #tabs:has([data-file='repaired.glb']:not([hidden])) button {
+    font-size: 10px;
+    padding-inline: 3px;
+  }
+}
+
+#repairReview {
+  font-size: 13px;
+  color: #b9dedf;
+  line-height: 1.6;
+  background: #10303a;
+  border: 1px solid #295563;
+  border-radius: 7px;
+  padding: 9px 12px;
+  margin: 8px 0;
+}

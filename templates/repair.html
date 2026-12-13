@@ -1,0 +1,26 @@
+<details id="repairPanel">
+  <summary>{{ icon('wand-sparkles') }}网格修复<span id="repairSummary">检查与补洞</span>{{ icon('chevron-down') }}</summary>
+  <div class="repairCard">
+    <div class="repairTop">
+      <label for="repairLimit">洞口跨度上限</label>
+      <label class="baseField"><input id="repairLimit" type="number" inputmode="decimal" step="any" min="0.01" max="2000" value="4">mm</label>
+      <button type="button" id="rescanRepair" class="plain">{{ icon('refresh-cw') }}重查</button>
+    </div>
+    <div id="repairFacts" hidden>
+      <div class="repairTile">开放边<output id="rimCount"></output></div>
+      <div class="repairTile">三角面<output id="faceCount"></output></div>
+      <div class="repairTile">预计结果<output id="repairClosed"></output></div>
+    </div>
+    <div id="repairActions" hidden></div>
+    <div id="repairHoles" hidden>
+      <div class="repairRow"><strong id="repairCount"></strong>
+        <button type="button" id="repairAll" class="plain">选中可补项</button>
+        <button type="button" id="repairNone" class="plain">清空</button>
+      </div>
+      <div id="repairList" role="group" aria-label="选择要填补的边界"></div>
+    </div>
+    <div id="repairStatus" role="status"></div>
+    <label class="applyRepair"><input id="applyRepair" type="checkbox" disabled>在新版本中应用修复</label>
+    <p class="quiet">仅清理重合点、重复面与退化面，校正朝向。只补勾选的轮廓，请保留设计开口。跨度按裁切前包围盒对角线计算。</p>
+  </div>
+</details>

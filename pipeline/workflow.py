@@ -29,6 +29,7 @@ THREADS = str(min(8, os.cpu_count() or 1))
 STAGES = {
     "views": "三视图输入",
     "hull": "三视图轮廓重建",
+    "repair": "修复网格",
     "inspect": "网格体检",
     "audit": "复核成品网格",
     "print": "生成打印文件",
@@ -41,6 +42,8 @@ STAGES = {
 FINISH_MEDIA = (
     "original.glb",
     "recipe.json",
+    "repaired.glb",
+    "repair-report.json",
     "mesh-report.json",
     "model.3mf",
     "model.stl",
@@ -589,6 +592,8 @@ class Job:
         )
 
     def publish_report(self, report):
+        if "repair" in self.data["finish"]:
+            report = {**report, "print_review": finish.print_review(self.data["finish"], report)}
         summary = {
             "input": self.data["input_report"],
             "settings": self.data["finish"],
@@ -635,6 +640,18 @@ class Job:
         if stage == "inspect":
             self.persist(input_report=finish.preflight(self.folder, self.data["finish"]))
             return
+        if stage == "repair":
+
+            def tick(step, label):
+                self.check()
+                self.persist(
+                    activity=progress.activity(
+                        label, (step - 1) / 6, current=step, total=6, unit="步"
+                    )
+                )
+
+            self.persist(repair=finish.execute_repair(self.folder, self.data["finish"], tick))
+            return
         if stage == "audit":
             # Re-evaluate the actual exported geometry, including decimation.
             result = self.data["result"]
@@ -653,6 +670,12 @@ class Job:
             self.publish_report({**result, "audit": checks})
             return
         if stage == "print":
+            if self.data["finish"].get("repair"):
+                checks = self.data["result"].get("audit")
+                if not checks or checks["intersection_pairs"]:
+                    raise ValueError(
+                        "修复成品仍有疑似自交或未完成复核。已保留模型和报告，请在 Blender 检查后再生成打印文件。"
+                    )
             printing.export_print(self.folder, self.data["result"], self.print_event)
             return
         if stage == "source":

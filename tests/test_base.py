@@ -184,3 +184,17 @@ def test_real_blender_preserves_through_hole(tmp_path):
     assert report["input"]["base"]["holes"] == 1
     assert report["settings"]["base_mm"] == 10
     assert report["result"]["base"] == r["base"]
+
+
+def test_restore_collinear_runs_and_keep_every_original_id():
+    corners, runs = base._straight_runs(
+        Mesh(
+            np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0], [1, 1, 0], [0, 2, 0], [0, 1, 0]], float), F
+        ),
+        [[0, 1, 2, 3, 4, 5]],
+    )
+    assert corners == [[0, 2, 4]]
+    faces = base._restore_runs(corners, runs)
+    assert len(faces) == 4 and set(np.ravel(faces)) == set(range(6))
+    with pytest.raises(base.RimError):
+        base._restore_runs([[1, 2, 3]], {(5, 6): [4]})

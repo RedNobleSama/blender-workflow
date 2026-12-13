@@ -29,6 +29,7 @@
         <button id="exitRegion" aria-label="关闭问题定位">{{ icon('x') }}</button>
       </div>
       <div id="riskNote" hidden role="status"><i></i><span id="riskLabel"></span><button id="underView" title="从底部观察悬垂区">仰视</button></div>
+      <div id="repairLegend" hidden><i></i>待选 <i></i>已选 <i></i>需手动 <button type="button" id="repairOverview">全貌</button></div>
       <div id="benchMessage" role="status"></div>
       <div id="footprint">
         <span class="measureLabel">{{ icon('ruler') }}<span>成品预估</span></span>
@@ -50,6 +51,7 @@
             <summary><span id="meshHealth"></span><span id="meshCount"></span>{{ icon('chevron-down') }}</summary>
             <dl id="diagnosticFacts"></dl>
           </details>
+          {% include 'repair.html' %}
         </section>
         <section>
           <div class="stepHead"><h3>{{ icon('move-3d') }}方向与尺寸</h3><span class="quiet">等比缩放 · 底面对齐</span></div>
@@ -106,7 +108,7 @@
               <button type="button" data-issue="2">疑似自交<b></b></button>
               <button type="button" data-issue="4">疑似薄处<b></b></button>
             </div>
-            <label id="auditAfterLine"><input type="checkbox" id="auditAfter">生成后对新网格再检查一次</label>
+            <label id="auditAfterLine"><input type="checkbox" id="auditAfter"><span id="auditAfterText">生成后对新网格再检查一次</span></label>
             <div class="quiet">仅筛查选中部件。薄处按闭合表面的法线采样，可能漏检。阈值由你指定。</div>
           </details>
         </section>
@@ -150,6 +152,7 @@
 <dialog id="handoff" aria-labelledby="handoffTitle">
   <div class="heading"><h2 id="handoffTitle">导入 Bambu Studio</h2><button class="plain close" aria-label="关闭打印准备">{{ icon('x') }}</button></div>
   <div class="handoffCard"><img id="printThumb" alt=""><div><strong id="printDims"></strong><small id="printStats"></small></div></div>
+  <div id="repairReview" hidden></div>
   <div id="actualBase" hidden></div>
   <div id="localSlope" hidden></div>
   <p id="printWarning" role="status" hidden></p>

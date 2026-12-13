@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { sectionPreview } from './base.js';
 export { paintSection } from './base.js';
 import { projections } from './projections.js';
+import { repairOverlay } from './repairs.js';
 import { highlightFaces } from './defects.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { PLYLoader } from 'three/examples/jsm/loaders/PLYLoader.js';
@@ -207,7 +208,11 @@ export function createViewer(host) {
   const right = new THREE.Vector3().crossVectors(camera.up, direction).normalize();
   const up = new THREE.Vector3().crossVectors(direction, right);
   // Blender Z-up corresponds to GLB Y-up.
-  const axes = [new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, -1)];
+  const axes = [
+    new THREE.Vector3(0, 1, 0),
+    new THREE.Vector3(1, 0, 0),
+    new THREE.Vector3(0, 0, -1),
+  ];
   const paths = host.parentElement.querySelectorAll('.axis path');
   const labels = host.parentElement.querySelectorAll('.axis text');
   let cutting = null,
@@ -232,6 +237,7 @@ export function createViewer(host) {
   });
   function draw() {
     if (!asset) return;
+    repairs?.faceCamera(camera);
     if (comparison && cutting !== null) {
       const { clientWidth: w, clientHeight: h } = host;
       const x = Math.round(w * (sideBySide ? 0.5 : cutting));
@@ -313,7 +319,8 @@ export function createViewer(host) {
   function measure(radius, y, parts = meshes) {
     samples = [];
     const point = new THREE.Vector3();
-    const add = (floor) => samples.push([point.dot(right), point.dot(up), point.dot(direction), floor]);
+    const add = (floor) =>
+      samples.push([point.dot(right), point.dot(up), point.dot(direction), floor]);
     for (const { mesh, geometry } of parts) {
       const positions = geometry.attributes.position;
       const stride = Math.max(1, Math.floor(positions.count / 3500));
@@ -594,7 +601,49 @@ export function createViewer(host) {
     }
     draw();
   }
+  let repairs, repairData, repairFocus;
+  function repairPreview(data, id) {
+    if (data === repairData && id === repairFocus) return;
+    const previous = repairFocus;
+    const first = !repairData;
+    repairs?.dispose();
+    repairs = null;
+    repairData = data;
+    repairFocus = id;
+    if (data?.holes.length && meshes[0]) {
+      repairs = repairOverlay(meshes[0], data.holes, id);
+      // Show top or bottom openings at an angle that reveals the surface.
+      if (first && !id && data.holes.length <= 8 && !closeup) {
+        const views = [...repairs.frames.values()];
+        const y = views[0].direction.y;
+        if (Math.abs(y) > 0.86 && views.every((v) => v.direction.y * y > 0.72)) {
+          camera.position.set(0.33, Math.sign(y) * 0.95, 1).setLength(baseline);
+          controls.update(0);
+        }
+      }
+      if (id && id !== previous && repairs.frames.has(id)) {
+        const { center, direction, diameter } = repairs.frames.get(id);
+        controls.minDistance = 0.04;
+        controls.target.copy(center);
+        closeup = true;
+        const d = THREE.MathUtils.clamp(
+          (diameter * 4.2) / Math.min(1, camera.aspect),
+          0.82,
+          baseline,
+        );
+        camera.position
+          .copy(direction)
+          .add(new THREE.Vector3(0.08, 0.02, 0.27))
+          .setLength(d)
+          .add(center);
+        controls.update(0);
+      }
+    }
+    if (!id && previous && closeup) home();
+    draw();
+  }
   function clearGlow() {
+    repairPreview(null, null);
     clearSection();
     clearMarks();
     clearSlope();
@@ -852,6 +901,7 @@ export function createViewer(host) {
     curtain,
     slope,
     basePreview,
+    repairPreview,
     underside,
     mark,
     region,

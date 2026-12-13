@@ -27,6 +27,7 @@ const titles = {
   mesh: '导入网格',
   blender: 'Blender 导出',
   inspect: '网格检查',
+  repair: '修复网格',
   audit: '复核成品',
   print: '打印文件',
 };
@@ -40,6 +41,7 @@ const icons = {
   mesh: 'file-box',
   blender: 'box',
   inspect: 'scan-search',
+  repair: 'wand-sparkles',
   audit: 'shield-check',
   print: 'printer',
 };
@@ -53,12 +55,14 @@ const output = {
   mesh: 'raw.ply',
   blender: 'model.glb',
   inspect: 'original.glb',
+  repair: 'repaired.glb',
   audit: 'mesh-report.json',
   print: 'model.3mf',
 };
 const descriptions = {
   views: '正面、右侧和俯视抠图。相容面积表示该视图中能被另两面支持的前景比例。',
   hull: '用三面轮廓的共同体积生成网格，按表面朝向混合颜色。不可见的凹陷和背面配色可能与实物不同。',
+  repair: '按已确认的边界修复选中网格。该步保留原比例，后续 Blender 节点再设置成品尺寸、切平或减面。',
   inspect: '复核修整前的网格，检查保留部件、拓扑和输入文件。',
   audit: '使用已导出模型的真实尺寸检测相交面和疑似薄处。可在「修整与打印」中重新检查并定位。',
   print:
@@ -239,6 +243,7 @@ export function createFlow({
           mesh: '网格',
           blender: '导出',
           inspect: '检查',
+          repair: '修复',
           audit: '复核',
           print: '打印文件',
         };
@@ -371,7 +376,15 @@ export function createFlow({
     $('#viewLog').hidden = state !== 'failed';
     if (state === 'failed') $('#viewLog').href = fileURL(j, 'run.log');
     const empty = !j.files.some((f) =>
-      ['raw.ply', 'model.glb', 'original.glb', 'source.png', 'cutout.png', 'preview.png'].includes(f),
+      [
+        'raw.ply',
+        'model.glb',
+        'original.glb',
+        'repaired.glb',
+        'source.png',
+        'cutout.png',
+        'preview.png',
+      ].includes(f),
     );
     $('#stageWait').hidden = !empty || !valid(j);
     $('#stageWait').classList.toggle('processing', isActiveJob);
@@ -647,7 +660,7 @@ export function createFlow({
     const hints = [];
     if (q.components > 1) hints.push('含多个独立部件，请检查是否有漂浮碎片。');
     if (q.non_manifold_edges || q.degenerate_faces || q.inconsistent_edges)
-      hints.push('有几何异常，建议在 Blender 中检查。');
+      hints.push('有几何异常，请打开「修整与打印」查看网格修复建议。');
     $('#qualityHint').textContent = hints.join('') || '未发现上述拓扑异常。';
   }
   function stageFacts(j, s) {
@@ -659,12 +672,33 @@ export function createFlow({
       const r = j.result,
         source = j.input_report,
         settings = j.finish;
+      if (s === 'repair') {
+        const proof = j.repair || source?.repair;
+        if (!proof)
+          return [
+            ['已选开口', settings.repair?.fill.length],
+            ['最大跨度', settings.repair?.max_mm + ' mm'],
+          ];
+        const { before, after, actions: a } = proof;
+        return [
+          ['开放边', fmt(before.boundary_edges) + ' → ' + fmt(after.boundary_edges)],
+          ['三角面', fmt(before.triangles) + ' → ' + fmt(after.triangles)],
+          ['合并顶点', fmt(a.merged_vertices)],
+          ['清除重复 / 退化面', fmt(a.removed_duplicates) + ' / ' + fmt(a.removed_degenerate)],
+          ['校正朝向', fmt(a.reoriented_faces) + ' 面'],
+          ['补洞', fmt(a.filled_loops) + ' 处 · 新增 ' + fmt(a.added_faces) + ' 面'],
+          ['修复后闭合', after.closed ? '是' : '否'],
+        ];
+      }
       if (s === 'inspect')
         return [
           ['原版三角面', fmt(source?.triangles)],
           ['切平深度', settings.base_mm ? settings.base_mm + ' mm（裁前）' : null],
           ['保留部件', settings.keep.length + ' / ' + fmt(source?.parts)],
-          ['网格闭合', source ? (source.closed ? '是' : '否') : '待检查'],
+          [
+            '原网格闭合',
+            source ? ((source.repair?.before.closed ?? source.closed) ? '是' : '否') : '待检查',
+          ],
           [
             '尺寸基准',
             { max: '最长边', x: '宽度 X', y: '深度 Y', z: '高度 Z' }[settings.axis] +
@@ -693,6 +727,16 @@ export function createFlow({
       if (s === 'print')
         return [
           ...common,
+          [
+            '修复复核',
+            r?.print_review
+              ? [
+                  ...r.print_review.blockers,
+                  ...r.print_review.warnings,
+                  ...r.print_review.unchecked,
+                ].join('，') || '所测项目未命中异常'
+              : null,
+          ],
           ['几何体积', r?.volume_cm3 != null ? r.volume_cm3.toFixed(2) + ' cm³' : null],
           ['悬空部件', fmt(r?.floating)],
           ['悬垂面积占比', r?.overhang ? r.overhang.percent.toFixed(2) + '%' : null],
@@ -816,20 +860,22 @@ export function createFlow({
           ? j.candidates.map((c) => c.file)
           : s === 'print'
             ? ['model.3mf', 'model.stl', 'mesh-report.json']
-            : s === 'inspect'
-              ? ['original.glb', 'recipe.json']
-              : s === 'blender'
-                ? [
-                    'model.blend',
-                    'model.glb',
-                    'textured.glb',
-                    'basecolor.png',
-                    'preview.png',
-                    'mesh-report.json',
-                  ]
-                : s === 'cutout'
-                  ? ['cutout.png', 'mask.png']
-                  : [output[s]];
+            : s === 'repair'
+              ? ['repaired.glb', 'repair-report.json']
+              : s === 'inspect'
+                ? ['original.glb', 'recipe.json']
+                : s === 'blender'
+                  ? [
+                      'model.blend',
+                      'model.glb',
+                      'textured.glb',
+                      'basecolor.png',
+                      'preview.png',
+                      'mesh-report.json',
+                    ]
+                  : s === 'cutout'
+                    ? ['cutout.png', 'mask.png']
+                    : [output[s]];
     $('#detailFiles').replaceChildren(
       ...files
         .filter((f) => has(j, f) || (f === 'mask.png' && j.mask_ready))

@@ -1,4 +1,4 @@
-import { createComparison } from './compare.js?v=13';
+import { createComparison } from './compare.js?v=15';
 
 const $ = (q) => document.querySelector(q);
 const byId = (id) => '/api/jobs/' + id;
@@ -118,6 +118,8 @@ export function createLibrary({
           return j.status !== 'done';
         case 'retrieve':
           return !!j.can_retrieve;
+        case 'repair':
+          return j.files.includes('repair-report.json');
         case 'finish':
           return !!j.finish;
         case 'texture':

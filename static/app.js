@@ -1,10 +1,10 @@
-import { createViewer } from './viewer.min.js?v=13';
+import { createViewer } from './viewer.min.js?v=15';
 import { createSheet } from './sheet.js?v=14';
 import { createHull } from './hull.js?v=14';
-import { createFlow } from './flow.js?v=14';
+import { createFlow } from './flow.js?v=15';
 import { createCandidates } from './candidates.js?v=14';
-import { createFinish } from './finish.js?v=13';
-import { createLibrary, versionTitle } from './library.js?v=14';
+import { createFinish } from './finish.js?v=15';
+import { createLibrary, versionTitle } from './library.js?v=15';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
 const token = $('meta[name="studio-token"]').content;
@@ -17,6 +17,7 @@ const labels = {
   reconstruct: 'TripoSR 重建',
   blender: 'Blender 导出',
   inspect: '网格检查',
+  repair: '修复网格',
   audit: '复核成品',
   print: '打印文件',
 };
@@ -35,6 +36,8 @@ const names = {
   'textured.glb': '贴图版模型',
   'basecolor.png': '基础色贴图',
   'original.glb': '修整前模型',
+  'repaired.glb': '修复后模型（原比例）',
+  'repair-report.json': '修复报告',
   'mesh-report.json': '网格检查报告',
   'recipe.json': '修整参数',
   'model.stl': '毫米网格',
@@ -452,9 +455,11 @@ $('#reuse').onclick = () => {
   toast('已选用这张参考图，选择建模方式后点击生成模型。');
 };
 let selectedMesh,
+  meshChoice = 0,
   importingMesh = false;
 function chooseMesh(file) {
   if (importingMesh) return;
+  meshChoice++;
   const valid = file && /\.(ply|zip)$/i.test(file.name) && file.size > 0 && file.size <= 32 * 1024 ** 2;
   selectedMesh = valid ? file : null;
   $('#meshName').textContent = valid ? file.name : '点击选择或拖入文件';
@@ -470,6 +475,22 @@ $('#goMesh').onclick = $('#importMesh').onclick = () => {
   $('#notebook').close();
   chooseMesh(null);
   $('#meshDialog').showModal();
+};
+$('#loadRepairExample').onclick = async () => {
+  if (importingMesh) return;
+  const choice = ++meshChoice;
+  try {
+    const response = await fetch('/api/repair/example');
+    if (!response.ok) throw new Error('无法载入修复示例。');
+    const blob = await response.blob();
+    if (choice !== meshChoice || !$('#meshDialog').open) return;
+    chooseMesh(new File([blob], '修复示例-圆环.ply'));
+    $('#meshHint').textContent = '导入后点击「修整与打印」查看两个缺口';
+  } catch (e) {
+    if (choice !== meshChoice) return;
+    $('#meshError').hidden = false;
+    $('#meshError').textContent = e.message;
+  }
 };
 $('#meshFile').onchange = (e) => chooseMesh(e.target.files[0]);
 $('#meshDrop').onkeydown = (e) => {
@@ -553,19 +574,22 @@ function showViewerTools(ready) {
   $('#sheetView').hidden = !ready || splitting || activeFile !== 'model.glb';
   const raw = activeFile === 'raw.ply';
   const original = activeFile === 'original.glb';
+  const repaired = activeFile === 'repaired.glb';
   const canSwitch = activeFile === 'model.glb' && current?.files.includes('textured.glb');
   $('#useTexture').hidden = !canSwitch;
   setTool('useTexture', !!canSwitch && showTexture);
-  const stats = raw || original || (canSwitch && showTexture) ? rawStats : current?.stats;
+  const stats = raw || original || repaired || (canSwitch && showTexture) ? rawStats : current?.stats;
   $('#viewKind').textContent = raw
     ? '原始网格'
-    : original
-      ? '修整前'
-      : canSwitch
-        ? showTexture
-          ? '贴图模型'
-          : '顶点色模型'
-        : '透视视图';
+    : repaired
+      ? '修复后 · 原比例'
+      : original
+        ? '修整前'
+        : canSwitch
+          ? showTexture
+            ? '贴图模型'
+            : '顶点色模型'
+          : '透视视图';
   $('.telemetry').title = canSwitch && showTexture ? 'UV 接缝处的顶点会被拆分，三角面位置不变。' : '';
   $('#vertices').textContent = stats?.vertices?.toLocaleString('en-US') || '—';
   $('#triangles').textContent = stats?.triangles?.toLocaleString('en-US') || '—';
@@ -638,7 +662,7 @@ async function display(name, keepAngle = false) {
   activeFile = name;
   stopSpin();
   if (splitting) setCurtain(false);
-  const model = name === 'model.glb' || name === 'raw.ply' || name === 'original.glb';
+  const model = ['model.glb', 'raw.ply', 'original.glb', 'repaired.glb'].includes(name);
   const url = name ? previewURL(job, name) : '';
   const version = ++loadVersion;
   flow.highlight(name);
@@ -678,7 +702,7 @@ async function display(name, keepAngle = false) {
     loaded = '';
     const stats = await viewer.load(
       url,
-      name === 'original.glb' ? job.finish?.pose : undefined,
+      ['original.glb', 'repaired.glb'].includes(name) ? job.finish?.pose : undefined,
       keepAngle,
     );
     if (loadVersion === version && stats) {
@@ -828,6 +852,10 @@ function render(job) {
   if (job.choice) info.push('来自第 ' + job.choice.index + ' 张 · 种子 ' + job.choice.seed);
   if (job.result) {
     info.push(job.result.dimensions_mm.map((x) => x.toFixed(2)).join(' × ') + ' mm');
+    if (job.repair)
+      info.push(
+        '修复 · 开放边 ' + job.repair.before.boundary_edges + ' → ' + job.repair.after.boundary_edges,
+      );
     if (job.finish?.base_mm) info.push('切平 ' + job.finish.base_mm + ' mm');
     if (job.result.fits === false) info.push('超出可用空间');
     if (job.result.floating) info.push(job.result.floating + ' 个部件悬空');
@@ -849,13 +877,12 @@ function render(job) {
   $('#tabs [data-file="source.png"] span').textContent = job.hull ? '三视图' : '参考图';
   for (const b of $$('#tabs [data-file]')) {
     const file = b.dataset.file;
-    b.hidden =
-      file === 'basecolor.png'
-        ? !job.files.includes(file)
-        : file === 'original.glb'
-          ? !isFinish
-          : (isFinish && ['source.png', 'cutout.png'].includes(file)) ||
-            (!!job.hull && file === 'cutout.png');
+    b.hidden = ['basecolor.png', 'repaired.glb'].includes(file)
+      ? !job.files.includes(file)
+      : file === 'original.glb'
+        ? !isFinish
+        : (isFinish && ['source.png', 'cutout.png'].includes(file)) ||
+          (!!job.hull && file === 'cutout.png');
     b.disabled = !job.files.includes(file) || (noWebGL && file.endsWith('.glb'));
   }
   $('#compareVersion').hidden = !hasModel || !job.files.includes('original.glb');
@@ -875,6 +902,8 @@ function render(job) {
     'model.3mf',
     'model.stl',
     'mesh-report.json',
+    'repair-report.json',
+    'repaired.glb',
     'recipe.json',
     'original.glb',
     'source.png',
@@ -1031,6 +1060,14 @@ async function start() {
     flow.draft(kind, mode, false);
     display('');
     $$('#tabs button').forEach((b) => (b.disabled = true));
+  }
+  if (new URLSearchParams(location.search).get('repair') === '1') {
+    const url = new URL(location.href);
+    url.searchParams.delete('repair');
+    history.replaceState(null, '', url);
+    $('#importMesh').click();
+    $('#loadRepairExample').click();
+    return;
   }
   if (viewRequested || (viewsOnly && !chosen && !colabRequested)) {
     const url = new URL(location.href);

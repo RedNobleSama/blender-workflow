@@ -94,6 +94,16 @@ def build(path, folder, surface, set_color):
     settings = json.loads((folder / "recipe.json").read_text())
     if model.digest != settings["digest"]:
         raise ValueError("原模型已更改，请重新检查。")
+    if "repair" in settings:
+        proof = json.loads((folder / "repair-report.json").read_bytes())
+        model = read_glb(folder / "repaired.glb")
+        if (
+            proof["digest"] != settings["digest"]
+            or proof["signature"] != settings["repair"]["signature"]
+            or proof["repaired_digest"] != model.digest
+        ):
+            raise ValueError("修复中间文件已变化，请重新预览。")
+        settings = {**settings, "keep": list(range(len(settings["keep"])))}
     group = components(model)[model.faces[:, 0]]
     keep = settings["keep"]
     main = min(keep)

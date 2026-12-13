@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 
-const [executablePath, origin, original, small, large, batch, interrupted, views] =
+const [executablePath, origin, original, small, large, batch, interrupted, views, damaged] =
   process.argv.slice(2);
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 const browser = await chromium.launch({
@@ -36,6 +36,7 @@ try {
         u.pathname === '/api/jobs/' + large + '/annotation' ||
         u.pathname === '/api/jobs/' + large + '/backup' ||
         u.pathname === '/api/jobs/' + large + '/base' ||
+        u.pathname === '/api/jobs/' + damaged + '/repair' ||
         u.pathname === '/api/jobs/' + interrupted + '/retrieve' ||
         u.pathname === '/api/jobs/' + batch + '/continue')
     )
@@ -402,6 +403,31 @@ try {
   await visible('#drop');
   assert(await get('#hullSummary').isHidden());
   assert.equal(await get('#generate span').innerText(), '生成模型');
+  // Repair previews never add files or open a printer. A size change revokes approval.
+  await page.goto(origin + '/?repair=1#' + damaged);
+  await visible('#meshDialog[open] #submitMesh:enabled');
+  assert.match(await get('#meshName').innerText(), /圆环/);
+  await page.keyboard.press('Escape');
+  await click('#finish');
+  await visible('#repairLegend');
+  await visible('#repairList input:disabled');
+  await get('#repairLimit').fill('110');
+  await visible('#repairList input:enabled');
+  await click('#repairList button');
+  await visible('#repairOverview');
+  await click('#repairAll');
+  await visible('#applyRepair:enabled');
+  assert(await get('#commitFinish').isDisabled());
+  await click('#applyRepair');
+  assert.equal(await get('#repairClosed').innerText(), '闭合');
+  assert(await get('#package').isChecked());
+  assert(await get('#auditAfter').isDisabled());
+  await click('#repairOverview');
+  await get('#sizeMm').fill('45');
+  await visible('#repairList input:enabled');
+  assert(!(await get('#applyRepair').isChecked()));
+  assert(await get('#package').isDisabled());
+  await page.keyboard.press('Escape');
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

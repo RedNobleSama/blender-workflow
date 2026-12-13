@@ -10,7 +10,7 @@ from werkzeug.serving import make_server
 
 from pipeline import candidates, finish, library, server, workflow
 from tests.test_candidates import gallery, picture
-from tests.test_finish import V, glb, params, parent
+from tests.test_finish import F, V, glb, params, parent
 from tests.test_hull import images
 from tests.test_recovery import image_fixture
 
@@ -31,7 +31,7 @@ def test_version_workflow(tmp_path, monkeypatch):
         "Run npm ci in frontend/ first."
     )
 
-    def tetrahedron(points):
+    def tetrahedron(points, faces=F):
         # The geometry reader needs only a single mesh. An actual viewer also
         # needs a scene and POSITION bounds in glTF's Y-up coordinate system.
         def scene(doc):
@@ -40,7 +40,7 @@ def test_version_workflow(tmp_path, monkeypatch):
             p[:, 2] *= -1
             doc["accessors"][0].update(min=p.min(axis=0).tolist(), max=p.max(axis=0).tolist())
 
-        return glb(points, change=scene)
+        return glb(points, faces, change=scene)
 
     sample = parent(tmp_path, tetrahedron(V))
     choices = []
@@ -70,6 +70,7 @@ def test_version_workflow(tmp_path, monkeypatch):
     views.persist(
         status="done", stage="blender", seconds={"hull": 1, "blender": 1}, files=views.media()
     )
+    damaged = parent(tmp_path, tetrahedron(V, F[:-1]))
     app = server.create_app(tmp_path)
     with make_server("127.0.0.1", 0, app, threaded=True) as local:
         thread = Thread(target=local.serve_forever, daemon=True)
@@ -86,6 +87,7 @@ def test_version_workflow(tmp_path, monkeypatch):
                     batch.folder.name,
                     interrupted.folder.name,
                     views.folder.name,
+                    damaged.folder.name,
                 ],
                 cwd=root,
                 check=False,
@@ -98,7 +100,7 @@ def test_version_workflow(tmp_path, monkeypatch):
             local.shutdown()
             thread.join(timeout=5)
     folders = [p for p in tmp_path.iterdir() if p.is_dir()]
-    assert len(folders) == 8
+    assert len(folders) == 9
     jobs.submit_image_job.assert_called_once()
     recovered = next(
         folder

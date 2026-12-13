@@ -55,6 +55,20 @@ def main():
     refine.add_argument(
         "--bed", nargs=3, metavar=("X", "Y", "Z"), type=float, help="可用空间参考，单位毫米"
     )
+    for command in (inspect, refine):
+        command.add_argument(
+            "--repair", action="store_true", help="检查并规划修复，finish 时执行修复"
+        )
+        command.add_argument(
+            "--max-hole-mm", type=float, help="候选洞口包围盒对角线最大毫米数，默认 4"
+        )
+    fill = refine.add_mutually_exclusive_group()
+    fill.add_argument(
+        "--fill", nargs="+", metavar="ID", help="仅填补指定边界，ID 来自 inspect --repair"
+    )
+    fill.add_argument(
+        "--fill-all", action="store_true", help="填补跨度上限内所有可处理边界，请先确认没有设计开口"
+    )
     run = commands.add_parser("run", help="从提示词、参考图或网格生成模型")
     source = run.add_mutually_exclusive_group(required=True)
     source.add_argument("--prompt", help="中文或英文描述")
@@ -198,21 +212,41 @@ def main():
             folder = runs / args.job_id
             prior = workflow.read_job(folder)
             source = finish.validate_source(prior, folder)
-            result = geometry.analyze(geometry.read_glb(source))
+            model = geometry.read_glb(source)
+            result = geometry.analyze(model)
+            if not args.repair and (
+                args.max_hole_mm is not None
+                or getattr(args, "fill", None)
+                or getattr(args, "fill_all", False)
+            ):
+                parser.error("指定补洞参数时需配合 --repair。")
+            limit = args.max_hole_mm if args.max_hole_mm is not None else 4
             print(f"部件 {len(result['parts'])} 个，三角面 {result['triangles']:,} 个")
             for p in result["parts"]:
                 print(
                     f"部件 {p['id'] + 1}  顶点 {p['vertices']:,}  三角面 {p['triangles']:,}  {'封闭' if p['closed'] else '需检查'}"
                 )
             if args.command == "inspect":
+                mm = (
+                    args.mm
+                    if args.mm is not None
+                    else max(prior.get("result", {}).get("dimensions_mm", [80]))
+                )
+                if args.repair:
+                    _, result["repair"] = finish.check_repair(
+                        model,
+                        result,
+                        {
+                            "digest": result["digest"],
+                            "keep": list(range(len(result["parts"]))),
+                            "mm": mm,
+                            "repair": {"max_mm": limit},
+                        },
+                        preview=True,
+                    )
                 if args.wall is not None:
                     from pipeline import audit
 
-                    mm = (
-                        args.mm
-                        if args.mm is not None
-                        else max(prior.get("result", {}).get("dimensions_mm", [80]))
-                    )
                     detail = audit.check(
                         source,
                         {
@@ -225,28 +259,32 @@ def main():
                     )
                     detail.pop("flags")
                     result["audit"] = {**detail, "max_mm": mm}
-                elif args.mm is not None:
-                    parser.error("用于精细检查的 --mm 需配合 --wall。")
+                elif args.mm is not None and not args.repair:
+                    parser.error("用于精细检查的 --mm 需配合 --wall 或 --repair。")
                 print(json.dumps(result, ensure_ascii=False, indent=2))
                 return 0
             keep = [i - 1 for i in args.keep] if args.keep else list(range(len(result["parts"])))
-            job = Job.refine(
-                prior,
-                {
-                    "digest": result["digest"],
-                    "keep": keep,
-                    "mm": args.mm,
-                    "axis": args.axis,
-                    "pose": args.pose,
-                    "ratio": args.ratio,
-                    "package": args.print_files,
-                    "bed": args.bed,
-                    "texture": args.texture,
-                    "wall": args.wall,
-                    "base_mm": args.base_mm,
-                },
-                root=runs,
-            )
+            values = {
+                "digest": result["digest"],
+                "keep": keep,
+                "mm": args.mm,
+                "axis": args.axis,
+                "pose": args.pose,
+                "ratio": args.ratio,
+                "package": args.print_files,
+                "bed": args.bed,
+                "texture": args.texture,
+                "wall": args.wall,
+                "base_mm": args.base_mm,
+            }
+            if args.repair:
+                values["repair"] = {"max_mm": limit, "fill": args.fill or []}
+                _, proof = finish.check_repair(model, result, values, preview=True)
+                if args.fill_all:
+                    values["repair"]["fill"] = [h["id"] for h in proof["holes"] if not h["reason"]]
+                    _, proof = finish.check_repair(model, result, values, preview=True)
+                values["repair"]["signature"] = proof["signature"]
+            job = Job.refine(prior, values, root=runs)
             print(job.folder, flush=True)
             job.execute()
             print(json.dumps(job.data["result"], ensure_ascii=False, indent=2))
