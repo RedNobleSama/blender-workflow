@@ -84,10 +84,20 @@ const has = (j, f) => j?.files.includes(f);
 const reused = (j, s) => j.reused?.includes(s);
 const done = (j, s) => j.status === 'done' || Object.hasOwn(j.seconds || {}, s);
 const playing = (j, s) => j.stage === s && j.status === 'running' && !done(j, s);
-const counter = (activity) =>
-  activity?.total ? activity.current + ' / ' + activity.total + ' ' + activity.unit : '';
+function counter(activity) {
+  if (!activity?.total) return '';
+  if (activity.unit === '字节') {
+    const size = (value) => (value / 1048576).toFixed(2);
+    return size(activity.current) + ' / ' + size(activity.total) + ' MiB';
+  }
+  return activity.current + ' / ' + activity.total + ' ' + activity.unit;
+}
 const route = (j) => [...(j.reused || (j.options.mode === 'mesh' ? ['mesh'] : [])), ...j.stages];
-const stageName = (j, s) => (s === 'source' && reused(j, s) ? '参考图' : titles[s]);
+function retrievalName(j, s) {
+  if (j.retrieval?.kind === 'image' && s === 'generate') return '取回参考图';
+  if (j.retrieval?.kind === 'mesh' && s === 'reconstruct') return '取回网格';
+}
+const stageName = (j, s) => retrievalName(j, s) || (s === 'source' && reused(j, s) ? '参考图' : titles[s]);
 function nodeState(j, s) {
   if (reused(j, s)) return 'reused';
   if (done(j, s)) return 'done';
@@ -223,7 +233,7 @@ export function createFlow({
         };
         text.append(
           create('b', 'nodeLong', stageName(j, s)),
-          create('b', 'nodeShort', short[s]),
+          create('b', 'nodeShort', retrievalName(j, s) ? '取回' : short[s]),
           create('small', 'nodeTime'),
         );
         const mark = create('span', 'nodeState');
@@ -292,7 +302,7 @@ export function createFlow({
       return j.ahead ? '前面还有 ' + j.ahead + ' 个任务' : '已进入队列，等待启动';
     if (j.status === 'cancelled') return j.notice || '本次任务已取消。';
     if (j.status === 'review') return '检查抠图后继续建模';
-    if (j.status === 'failed') return (labels[j.stage] || '任务') + '失败 · ' + j.error;
+    if (j.status === 'failed') return (retrievalName(j, j.stage) || labels[j.stage] || '任务') + '失败 · ' + j.error;
     if (j.status === 'running')
       return (
         j.activity?.label ||
@@ -338,7 +348,7 @@ export function createFlow({
     $('#reviewEdit').hidden = state !== 'review' || !j.mask_ready;
     $('#takeNext').hidden = !['failed', 'cancelled', 'review'].includes(state);
     $('#takeNext span').textContent =
-      state === 'review' ? '继续建模' : j.files.length ? '从此继续' : '调整重试';
+      j.can_retrieve ? '取回结果' : state === 'review' ? '继续建模' : j.files.length ? '从此继续' : '调整重试';
     $('#viewLog').hidden = state !== 'failed';
     if (state === 'failed') $('#viewLog').href = fileURL(j, 'run.log');
     const empty = !j.files.some((f) =>
@@ -346,7 +356,7 @@ export function createFlow({
     );
     $('#stageWait').hidden = !empty || !valid(j);
     $('#stageWait').classList.toggle('processing', isActiveJob);
-    $('#waitTitle').textContent = state === 'running' ? labels[j.stage] || '启动工作流' : states[state];
+    $('#waitTitle').textContent = state === 'running' ? retrievalName(j, j.stage) || labels[j.stage] || '启动工作流' : states[state];
     if (dialog.open) showDetail(false);
   }
   function draft(kind, mode, review) {
@@ -369,6 +379,7 @@ export function createFlow({
     );
   }
   function chooseStage(j) {
+    if (j.can_retrieve) return j.stage;
     if (j.status === 'review') return 'cutout';
     if (j.finish && j.status !== 'done') return j.stage || j.stages[0];
     if (['failed', 'cancelled'].includes(j.status)) {
@@ -406,14 +417,17 @@ export function createFlow({
             : '用此抠图重建';
   }
   $('#branchMode').onchange = $('#branchCompute').onchange = updateBranch;
-  async function resume(key, values, mask) {
-    if (posting) return;
-    posting = true;
+  function resume(key, values, mask) {
     const form = new FormData();
     for (const [k, v] of Object.entries(values)) form.set(k, String(v));
     if (mask) form.set('mask', mask, 'mask.png');
+    return createVersion(key, 'continue', form);
+  }
+  async function createVersion(key, kind, data) {
+    if (posting) return;
+    posting = true;
     try {
-      const child = await request(endpoint(key, 'continue'), form);
+      const child = await request(endpoint(key, kind), data);
       if (dialog.open) dialog.close();
       select(child);
       if (innerWidth <= 800) $('article').scrollIntoView({ block: 'start' });
@@ -476,6 +490,17 @@ export function createFlow({
       return;
     }
     const show = has(j, output[s]);
+    const retrieve = j.can_retrieve && j.stage === s;
+    if (retrieve) {
+      const { kind, index } = j.can_retrieve;
+      const target = index ? '第 ' + index + ' 张图' : '参考图';
+      const label = kind === 'mesh' ? '取回网格并导出' : '取回' + target;
+      foot.textContent =
+        kind === 'mesh'
+          ? '仅查询原任务并下载网格，随后用本机 Blender 导出新版本。不会再次上传抠图或提交重建。'
+          : '仅取回已提交的' + target + '并另存为新版本。不会重新生图、追加候选或自动建模。';
+      action('retrieveResult', label, () => createVersion(j.id, 'retrieve', {}), true);
+    }
     if (show && !['print', 'audit'].includes(s))
       action('previewStep', '预览这一步', () => {
         dialog.close();
@@ -541,7 +566,7 @@ export function createFlow({
             ? '重新抠图并检查'
             : '提取主体并检查',
         localMask,
-        true,
+        !retrieve,
       );
     } else if (['mesh', 'blender', 'reconstruct'].includes(s)) {
       if (s === 'blender' && has(j, 'model.glb'))
@@ -712,6 +737,10 @@ export function createFlow({
     nodes($('#detailNodes'), j, true);
     $('#detailTime').textContent = timing(j, s);
     let description = descriptions[s];
+    if (retrievalName(j, s))
+      description = s === 'generate'
+        ? '此版本来自已提交的 Colab 生图任务。取回后可以从抠图继续建模。'
+        : '此网格取自原 Colab 任务，已核对任务输入和文件摘要。';
     if (s === 'generate' && j.candidates)
       description = '每张图使用独立种子，选中一张后可检查抠图或继续建模。';
     if (s === 'blender' && j.options.mode === 'quick')
@@ -731,7 +760,7 @@ export function createFlow({
     if (!reset && dialog.dataset.view === signature) return;
     dialog.dataset.view = signature;
     warning('#flowError');
-    $('#detailStage').textContent = labels[s] || titles[s];
+    $('#detailStage').textContent = retrievalName(j, s) || labels[s] || titles[s];
     const picture = $('#detailPreview');
     picture.replaceChildren();
     picture.className = '';

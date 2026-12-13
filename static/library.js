@@ -116,6 +116,8 @@ export function createLibrary({
           return !!j.annotation?.favorite;
         case 'open':
           return j.status !== 'done';
+        case 'retrieve':
+          return !!j.can_retrieve;
         case 'finish':
           return !!j.finish;
         case 'texture':
@@ -159,14 +161,16 @@ export function createLibrary({
       cutout: j.mask === 'manual' ? '手绘蒙版' : '重新抠图',
       reconstruct: '复用抠图',
       blender: '重新导出',
+      retrieve: j.retrieval?.kind === 'mesh' ? '取回网格' : '取回参考图',
     }[j.resume_from];
     return [
+      j.retrieval && j.choice ? step : '',
       j.choice
         ? '第 ' + j.choice.index + ' 张 · 种子 ' + j.choice.seed
         : step || (o.prompt ? sourceName(j) : ''),
       modeNames[o.mode] +
         (o.resolution && ['tripo', 'mesh'].includes(o.mode) ? ' ' + o.resolution + '³' : ''),
-      o.prompt && o.seed != null ? '种子 ' + o.seed : '',
+      o.prompt && !j.choice && o.seed != null ? '种子 ' + o.seed : '',
     ]
       .filter(Boolean)
       .join(' · ');
@@ -215,6 +219,7 @@ export function createLibrary({
           cancelled: '已取消',
           review: '待检查抠图',
         }[j.status] || '';
+    if (j.can_retrieve) state.textContent += ' · 可尝试取回';
     state.hidden = !state.textContent;
     bar.hidden = !busy(j);
     if (j.progress?.indeterminate && !p) bar.removeAttribute('value');

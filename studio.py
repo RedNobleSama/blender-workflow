@@ -15,6 +15,8 @@ def main():
     serve.add_argument("--port", default=8765, type=int)
     commands.add_parser("doctor", help="检查运行环境和模型文件")
     commands.add_parser("colab-check", help="检测 H3 保存的算力连接及模型，不提交任务")
+    retrieve = commands.add_parser("retrieve", help="取回已确认的 Colab 任务结果，不重新提交")
+    retrieve.add_argument("job_id")
     inspect = commands.add_parser("inspect", help="检查已生成 GLB 的尺寸和分离部件")
     inspect.add_argument("job_id")
     inspect.add_argument("--mm", type=float, help="按最长边预估薄处筛查尺寸，单位毫米")
@@ -95,7 +97,7 @@ def main():
     restore = commands.add_parser("restore", help="将自己的可信备份恢复到新目录")
     restore.add_argument("archive", type=Path)
     restore.add_argument("--to", type=Path, required=True, help="新的记录库目录，不合并原库")
-    for command in (serve, save, run, inspect, refine):
+    for command in (serve, save, run, inspect, refine, retrieve):
         command.add_argument("--library", type=Path, help="使用指定的本地记录库，默认 runs/")
     args = parser.parse_args()
     selected = getattr(args, "library", None)
@@ -137,6 +139,27 @@ def main():
             print("✓" if engines[key] else "未就绪", label)
         print("✓" if result["tripo"] else "未就绪", "TripoSR")
         return int(not any(engines.values()) and not result["tripo"])
+    if args.command == "retrieve":
+        folder = runs / args.job_id
+        if (
+            not workflow.ID_RE.fullmatch(args.job_id)
+            or folder.is_symlink()
+            or (folder / "job.json").is_symlink()
+            or not (folder / "job.json").is_file()
+        ):
+            parser.error("请指定有效的原任务编号。")
+        try:
+            previous = workflow.read_job(folder)
+            if previous["id"] != args.job_id:
+                raise ValueError("原任务记录无效。")
+            job = Job.retrieve(previous, root=runs)
+            print(job.folder, flush=True)
+            job.execute()
+            print(f"原任务结果已取回，文件保存在 {job.folder}")
+        except (ValueError, RuntimeError, OSError) as exc:
+            print(f"取回失败，{exc}", file=sys.stderr)
+            return 1
+        return 0
     if args.command in ("inspect", "finish"):
         if not workflow.ID_RE.fullmatch(args.job_id):
             parser.error("请指定有效的任务编号。")

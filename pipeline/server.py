@@ -14,7 +14,7 @@ from threading import BoundedSemaphore, RLock
 from flask import Flask, abort, jsonify, render_template, request, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException
 
-from . import archives, audit, colab, finish, geometry, library, printing
+from . import archives, audit, colab, finish, geometry, library, printing, recovery
 from .workflow import BLENDER, ID_RE, ROOT, RUNS, Job, Options, installed, read_job
 
 
@@ -75,6 +75,9 @@ def create_app(runs: Path = RUNS):
         if state.get("id") != key:
             abort(404, "任务记录无效。")
         state["annotation"] = library.annotation(runs / key)
+        state.pop("can_retrieve", None)
+        if receipt := recovery.load(runs / key, state):
+            state["can_retrieve"] = recovery.public(receipt, state)
         with queue_lock:
             if key in pending and state["status"] in {"queued", "running"}:
                 state["can_cancel"] = True
@@ -115,6 +118,8 @@ def create_app(runs: Path = RUNS):
                 "options",
                 "files",
                 "resume_from",
+                "can_retrieve",
+                "retrieval",
                 "choice",
                 "mask",
                 "progress",
@@ -314,6 +319,17 @@ def create_app(runs: Path = RUNS):
 
         return enqueue(new_job)
 
+    @app.post("/api/jobs/<key>/retrieve")
+    def retrieve(key):
+        request.max_content_length = 128
+        if request.args or request.get_json(silent=True) != {}:
+            abort(400, "取回仅使用原任务回执，无需提交参数。")
+        with queue_lock:
+            previous = get_job(key)
+            if any(job.receipt and job.data["parent"] == key for job, _ in pending.values()):
+                abort(409, "原任务的取回操作已在队列中。")
+            return enqueue(lambda: Job.retrieve(previous, root=runs))
+
     @app.post("/api/jobs/<key>/continue")
     def continue_job(key):
         def from_previous():
@@ -419,7 +435,7 @@ def create_app(runs: Path = RUNS):
     @app.get("/files/<key>/<name>")
     def file(key, name):
         job = get_job(key)
-        if (runs / key / name).is_symlink():
+        if name == recovery.RECEIPT or (runs / key / name).is_symlink():
             abort(404)
         if name == "design.zip":
             try:

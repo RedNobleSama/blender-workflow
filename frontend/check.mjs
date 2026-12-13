@@ -1,9 +1,9 @@
-// Called by tests/test_browser.py with a loopback server, three models and a set of reference images.
+// Called by tests/test_browser.py with a loopback server, three models and a reference set and one cancelled job.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 
-const [executablePath, origin, original, small, large, batch] = process.argv.slice(2);
+const [executablePath, origin, original, small, large, batch, interrupted] = process.argv.slice(2);
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 const browser = await chromium.launch({
   executablePath,
@@ -33,6 +33,7 @@ try {
         u.pathname === '/api/jobs/' + large + '/annotation' ||
         u.pathname === '/api/jobs/' + large + '/backup' ||
         u.pathname === '/api/jobs/' + large + '/base' ||
+        u.pathname === '/api/jobs/' + interrupted + '/retrieve' ||
         u.pathname === '/api/jobs/' + batch + '/continue')
     )
       return route.continue();
@@ -237,6 +238,24 @@ try {
   await click('#parentJob');
   await visible('#candidateGrid');
   assert.equal(await get('.candidate[aria-pressed="true"]').getAttribute('data-index'), '3');
+  await click('#history');
+  await get('#historyMode').selectOption('retrieve');
+  assert.equal(await get('.record').count(), 1);
+  await click('.record[data-job="' + interrupted + '"]');
+  await visible('#flow[data-state="cancelled"]');
+  await page.setViewportSize({ width: 360, height: 760 });
+  await click('#takeNext');
+  await visible('#retrieveResult');
+  assert.match(await get('#flowFoot').innerText(), /不会重新生图/);
+  assert(await get('#flowDialog').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  await click('#retrieveResult');
+  await visible('#flow[data-state="done"]');
+  await visible('#photo');
+  assert.match(await get('#stats').innerText(), /取回参考图/);
+  await click('#flowDetails');
+  assert.equal(await get('#detailStage').innerText(), '取回参考图');
+  await click('#parentJob');
+  await visible('#flow[data-state="cancelled"]');
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

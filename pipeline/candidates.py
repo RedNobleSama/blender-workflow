@@ -76,16 +76,17 @@ def remote(job, recipe, generate):
 
         def update(data=item, number=i, **kwargs):
             if kwargs:
+                event = kwargs.pop("activity", {})
                 data.update(kwargs)
                 phase = data.get("colab_phase", "正在提交到 H3")
                 job.persist(
                     **kwargs,
                     activity=activity(
                         f"第 {number + 1}/{total} 张 · {phase}",
-                        number / total,
-                        current=number,
-                        total=total,
-                        unit="张",
+                        (number + (event.get("portion") or 0)) / total,
+                        current=event.get("current", number),
+                        total=event.get("total", total),
+                        unit=event.get("unit", "张"),
                     ),
                 )
             job.check()

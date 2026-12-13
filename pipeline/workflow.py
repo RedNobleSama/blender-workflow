@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import audit, candidates, colab, finish, printing, progress, texture, worker
+from . import audit, candidates, colab, finish, printing, progress, recovery, texture, worker
 from .checkpoints import restore
 from .mesh_input import import_mesh
 from .prepare import EXCLUDE, ROOT, SEGMENTER, STYLE, TRANSLATOR, cutout, english, save_input
@@ -208,6 +208,7 @@ class Job:
         fill=85,
         finish_opts=None,
         candidate=None,
+        receipt=None,
     ):
         if previous is not None:
             if (
@@ -223,18 +224,23 @@ class Job:
                 raise ValueError("重新导出由本地 Blender 完成。")
         elif resume_from or mask is not None or candidate is not None:
             raise ValueError("请指定原任务。")
+        if receipt is not None and (previous is None or resume_from != "retrieve"):
+            raise ValueError("只能从已有任务取回结果。")
         if not 55 <= fill <= 95:
             raise ValueError("主体占比应在 55% 到 95% 之间。")
         if finish_opts is not None:
             if previous is None or resume_from != "finish" or opts != Options(mode="finish"):
                 raise ValueError("模型修整仅支持已有的本地模型。")
         else:
-            opts.validate(source is not None or previous is not None)
+            has_input = source is not None or previous is not None
+            opts.validate(has_input and not (receipt and receipt["kind"] == "image"))
         self.opts = opts
+        self.receipt = receipt
         self.cancel_event = threading.Event()
         self.target = (
             colab.target()
-            if opts.provider == "colab" or (opts.reconstruction == "colab" and not opts.review)
+            if not receipt
+            and (opts.provider == "colab" or (opts.reconstruction == "colab" and not opts.review))
             else None
         )
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
@@ -254,6 +260,29 @@ class Job:
         try:
             if finish_opts is not None:
                 info.update(finish.prepare_version(previous, self.folder, finish_opts))
+            elif receipt is not None:
+                origin = recovery.public(receipt, previous)
+                if receipt["kind"] == "mesh":
+                    info.update(restore(previous, self.folder, "reconstruct", "tripo"))
+                    if recovery.digest(self.folder / "cutout.png") != receipt["cutout"]:
+                        raise ValueError("原抠图与重建回执不符，已停止取回。")
+                    info["mesh_job_id"] = receipt["key"]
+                else:
+                    info["h3_job_id"] = receipt["key"]
+                    for field in ("sd_prompt", "sd_negative"):
+                        if field in previous:
+                            info[field] = previous[field]
+                    if "index" in origin:
+                        info["choice"] = {
+                            "index": origin["index"],
+                            "seed": opts.seed,
+                            "file": receipt["file"],
+                        }
+                    # The recovered version contains exactly one image, including
+                    # when the original output was candidate 2, 3 or 4.
+                    self.receipt = {**receipt, "file": "source.png"}
+                info.update(retrieval=origin, resume_from="retrieve")
+                recovery.save(self.folder, self.receipt)
             elif previous is not None:
                 choice = candidates.selected(previous, resume_from, candidate)
                 info.update(restore(previous, self.folder, resume_from, opts.mode, mask, choice))
@@ -302,6 +331,41 @@ class Job:
             previous=previous,
             resume_from="finish",
             finish_opts=values,
+        )
+
+    @classmethod
+    def retrieve(cls, previous, *, root=None):
+        key = previous["id"]
+        if not ID_RE.fullmatch(key):
+            raise ValueError("请选择一条有效的原任务。")
+        receipt = recovery.load((root or RUNS) / key, previous)
+        if not receipt:
+            raise ValueError(recovery.UNAVAILABLE)
+        original = previous["options"]
+        if receipt["kind"] == "image":
+            options = Options(
+                mode="image",
+                provider="colab",
+                prompt=original["prompt"],
+                negative=original["negative"],
+                style=original["style"],
+                engine=receipt["engine"],
+                seed=receipt["seed"],
+                steps=original["steps"],
+                cfg=original["cfg"],
+            )
+        else:
+            options = Options(
+                mode="tripo", reconstruction="colab", resolution=receipt["resolution"]
+            )
+        return cls(
+            options,
+            name=previous["title"],
+            parent=key,
+            previous=previous,
+            root=root,
+            resume_from="retrieve",
+            receipt=receipt,
         )
 
     @classmethod
@@ -375,7 +439,7 @@ class Job:
     def remote_event(self, **kwargs):
         if kwargs:
             phase = kwargs.get("colab_phase") or kwargs.get("mesh_phase")
-            if phase:
+            if phase and "activity" not in kwargs:
                 kwargs["activity"] = progress.activity(phase)
             self.persist(**kwargs)
         self.check()
@@ -415,13 +479,19 @@ class Job:
         try:
             self.check()
             self.persist(status="running", started=time.time())
-            if self.opts.reconstruction == "colab" and not self.opts.review:
+            if (
+                self.receipt is None
+                and self.opts.reconstruction == "colab"
+                and not self.opts.review
+            ):
                 self.remote_event(mesh_phase="正在检查 Colab 重建节点")
                 colab.require_tripo(self.target)
             for stage in self.data["stages"]:
                 self.check()
                 tick = time.monotonic()
                 label = progress.LABELS[stage]
+                if self.receipt and stage in ("generate", "reconstruct"):
+                    label = "核对 Colab 原任务"
                 if stage == "cutout" and (self.folder / ".edit.png").is_file():
                     label = "应用手绘蒙版"
                 self.persist(
@@ -437,6 +507,8 @@ class Job:
                     activity=None,
                     mask_ready=(self.folder / "mask.png").is_file(),
                 )
+                if stage in ("generate", "reconstruct"):
+                    (self.folder / recovery.RECEIPT).unlink(missing_ok=True)
                 self.check()
                 if self.opts.review and stage == "cutout":
                     self.persist(status="review", elapsed=round(time.monotonic() - start, 2))
@@ -488,6 +560,14 @@ class Job:
         o = self.opts
         cut = self.folder / "cutout.png"
         raw = self.folder / "raw.ply"
+        if self.receipt is not None and stage != "blender":
+            if stage == "generate" and self.receipt["kind"] == "image":
+                colab.retrieve_image(self.receipt, self.source, self.remote_event)
+            elif stage == "reconstruct" and self.receipt["kind"] == "mesh":
+                self.persist(mesh=colab.retrieve_mesh(self.receipt, raw, self.remote_event))
+            else:
+                raise ValueError("原回执与当前步骤不一致，已停止取回。")
+            return
         if stage == "inspect":
             self.persist(input_report=finish.preflight(self.folder, self.data["finish"]))
             return

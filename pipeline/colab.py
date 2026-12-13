@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
-import re
+import ssl
 import sys
 import time
 import uuid
@@ -14,8 +14,10 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image
 
+from . import recovery
 from .mesh_input import MAX_BYTES, import_mesh
 from .prepare import ROOT
+from .progress import activity
 
 H3_ROOT = Path(os.environ.get("H3_STUDIO_ROOT") or ROOT.parent / "h3-colab-studio").resolve()
 MODELS = {"sdxl": "SDXL", "sd15": "SD 1.5"}
@@ -70,6 +72,19 @@ def _explain(exc, engine=None):
         return ColabError("Colab 缺少模型加载节点，请检查 H3 的 ComfyUI 安装。")
     if getattr(exc, "status", None) in (400, 422, 429):
         return ColabError("Colab 未接受请求，请在 H3 检查模型、队列和采样参数。")
+    reason = exc
+    for _ in range(8):
+        if isinstance(reason, ssl.SSLError):
+            return ColabError(
+                "与 Colab 建立加密连接时中断。请确认原运行时和隧道仍在线，再检测 H3 地址。"
+            )
+        reason = (
+            getattr(reason, "__cause__", None)
+            or getattr(reason, "__context__", None)
+            or getattr(reason, "reason", None)
+        )
+        if not reason:
+            break
     return ColabError(DISCONNECTED)
 
 
@@ -96,19 +111,63 @@ def check() -> dict:
         raise _explain(exc) from None
 
 
-def _wait(jobs, key, progress):
+def _image_record(entries, key, receipt):
+    matches = [entry for entry in entries if entry.get("id") == key]
+    if len(matches) != 1:
+        raise ColabError("没有找到唯一的 H3 原任务，请先检查 H3 生成记录。")
+    item = matches[0]
+    if receipt and (
+        item.get("mode") != "image"
+        or item.get("task") != "T2I"
+        or item.get("segmented")
+        or item.get("submission_id")
+        or item.get("submission_uncertain")
+        or item.get("request_marker") != receipt["marker"]
+        or item.get("engine") != receipt["engine"]
+        or item.get("seed") != receipt["seed"]
+        or recovery.endpoint(item.get("colab_url", "")) != receipt["endpoint"]
+    ):
+        raise ColabError("H3 记录与原生图回执不符，已停止取回。")
+    return item
+
+
+def _image_activity(job, phase):
+    # H3's estimated percentage and upstream labels are deliberately ignored.
+    detail = job.get("progress")
+    if not job.get("sync_error") and isinstance(detail, dict) and detail.get("live") is True:
+        download = detail.get("download")
+        if job["status"] == "downloading" and isinstance(download, dict):
+            received, total = download.get("received"), download.get("total")
+            if type(received) is type(total) is int and 0 <= received <= total and total > 0:
+                return activity(phase, current=received, total=total, unit="字节")
+        elif job["status"] == "running" and detail.get("stage") in {"draw", "decode"}:
+            step, limit = detail.get("step"), detail.get("max")
+            if type(step) is type(limit) is int and 0 <= step <= limit <= 100 and limit > 0:
+                return activity(phase, step / (limit + 1), current=step, total=limit, unit="步")
+    return activity(phase)
+
+
+def _wait(jobs, key, progress, receipt=None):
     deadline = time.monotonic() + TIMEOUT
-    last = ""
+    last = None
     while time.monotonic() < deadline:
         progress()
         try:
-            active = jobs.refresh_jobs(job_id=key)
-            job = next((entry for entry in active if entry.get("id") == key), None)
+            if receipt:
+                # H3 may have completed the download while Forma was closed. A cached
+                # result can be used even after the original tunnel has disappeared.
+                saved = _image_record(jobs.list_jobs(), key, receipt)
+                if saved["status"] == "done":
+                    return saved
+                if saved["status"] not in ("queued", "running", "downloading"):
+                    raise ColabError("H3 原任务未完成或已停止，请在 H3 检查原记录。")
+                _original_target(receipt)
+            job = _image_record(jobs.refresh_jobs(job_id=key), key, receipt)
+            state = job["status"]
+        except ColabError:
+            raise
         except H3_ERRORS:
             raise ColabError("H3 任务同步中断，请在 H3 查看原任务，避免重复提交。") from None
-        if not job:
-            raise ColabError("没有找到对应的 H3 任务，请先检查 H3 生成记录。")
-        state = job["status"]
         if state == "done":
             return job
         if state in {"cancelled", "error", "unconfirmed", "review"}:
@@ -118,9 +177,12 @@ def _wait(jobs, key, progress):
         )
         if job.get("sync_error"):
             phase = "H3 连接中断，正在重试同步"
-        if phase != last:
-            progress(colab_phase=phase)
-            last = phase
+        event = _image_activity(job, phase)
+        if last and (last["portion"] or 0) > (event["portion"] or 0):
+            event["portion"] = last["portion"]
+        if event != last:
+            progress(colab_phase=phase, activity=event)
+            last = event
         time.sleep(POLL_SECONDS)
     raise ColabError("等待 Colab 超过 20 分钟。请到 H3 查看原任务并取回图片，避免重复提交。")
 
@@ -143,18 +205,59 @@ def generate(recipe: dict, output: Path, url: str, progress):
     except H3_ERRORS as exc:
         raise _explain(exc, recipe["engine"]) from None
     key = submitted.get("id")
-    if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", key):
+    if not isinstance(key, str) or not recovery.KEY.fullmatch(key):
         raise ColabError("H3 回执缺少有效编号，请在 H3 检查任务。")
+    recovery.remember(
+        output.parent,
+        "image",
+        url,
+        key,
+        submitted.get("request_marker"),
+        file=output.name,
+        seed=recipe["seed"],
+        engine=recipe["engine"],
+    )
     progress(h3_job_id=key)
     job = _wait(jobs, key, progress)
-    # Use the exact output recorded by H3. Strip workflow metadata from model inputs.
-    path = (config.OUTPUTS_DIR / job.get("local_file", "")).resolve()
-    if path.parent != config.OUTPUTS_DIR.resolve() or not path.is_file():
+    _save_image(config, job, output, progress)
+
+
+def _original_target(receipt):
+    url = target()
+    if recovery.endpoint(url) != receipt["endpoint"]:
+        raise ColabError("H3 地址已变化。请连接原算力端后再取回，未发送新任务。")
+    return url
+
+
+def retrieve_image(receipt, output: Path, progress):
+    config, jobs, _ = _h3()
+    key = receipt["key"]
+    progress(h3_job_id=key, colab_phase="正在查找已提交的参考图")
+    job = _wait(jobs, key, progress, receipt)
+    _save_image(config, job, output, progress, key=key)
+
+
+def _save_image(config, job, output, progress, *, key=None):
+    # Only read image files in H3's output root. Strip metadata from model inputs.
+    name = job.get("local_file")
+    if (
+        not isinstance(name, str)
+        or not name
+        or Path(name).name != name
+        or (key and Path(name).stem != key)
+    ):
+        raise ColabError("H3 图片文件与原任务不符，请在 H3 检查下载结果。")
+    path = config.OUTPUTS_DIR / name
+    if path.is_symlink() or not path.is_file():
         raise ColabError("没找到 H3 下载的图片，请在 H3 检查该任务的下载状态。")
     tmp = output.with_suffix(".part")
     try:
         with Image.open(path, formats=("PNG", "JPEG", "WEBP")) as image:
-            if min(image.size) < 32 or max(image.size) > 4096:
+            if (
+                getattr(image, "is_animated", False)
+                or min(image.size) < 32
+                or max(image.size) > 4096
+            ):
                 raise ColabError("H3 返回的图像尺寸异常。")
             rgb = image.convert("RGB")
             rgb.info.clear()
@@ -207,6 +310,7 @@ def _mesh_result(client, url, key, marker, graph, progress):
                 if (
                     prompt[1] != key
                     or prompt[3].get("h3_request_id") != marker
+                    or prompt[2].get("forma", {}).get("class_type") != "FormaTripoSR"
                     or prompt[2].get("forma", {}).get("inputs") != graph["forma"]["inputs"]
                 ):
                     raise ColabError("Colab 返回的重建任务编号或输入不符，已停止下载。")
@@ -225,14 +329,9 @@ def reconstruct(cutout: Path, raw: Path, resolution: int, url: str, progress) ->
     require_tripo(url)
     _, _, client = _h3()
     marker = str(uuid.uuid4())
-    name = "forma-" + uuid.uuid4().hex
-    filename = name + ".png"
-    graph = {
-        "forma": {
-            "class_type": "FormaTripoSR",
-            "inputs": {"filename": filename, "resolution": resolution},
-        }
-    }
+    filename = "forma-" + uuid.uuid4().hex + ".png"
+    graph = _mesh_graph(filename, resolution)
+    cutout_hash = recovery.digest(cutout)
     try:
         with TemporaryDirectory(dir=raw.parent) as tmp:
             upload = Path(tmp) / filename
@@ -254,9 +353,62 @@ def reconstruct(cutout: Path, raw: Path, resolution: int, url: str, progress) ->
                 if getattr(exc, "status", None) in (400, 401, 403, 422, 429):
                     raise _explain(exc) from None
                 raise ColabError("未收到重建回执，请先检查算力端队列，避免重复提交。") from None
-            progress(mesh_phase="正在等待 Colab 重建", mesh_job_id=key)
+            if not isinstance(key, str) or not recovery.KEY.fullmatch(key):
+                raise ColabError("重建回执编号无效，请在原算力端检查任务。")
+            recovery.remember(
+                raw.parent,
+                "mesh",
+                url,
+                key,
+                marker,
+                file=filename,
+                resolution=resolution,
+                cutout=cutout_hash,
+            )
+    except ColabError:
+        raise
+    except H3_ERRORS as exc:
+        raise _explain(exc) from None
+    return _download_mesh(client, url, key, marker, filename, resolution, raw, progress)
+
+
+def _mesh_graph(filename, resolution):
+    return {
+        "forma": {
+            "class_type": "FormaTripoSR",
+            "inputs": {"filename": filename, "resolution": resolution},
+        }
+    }
+
+
+def retrieve_mesh(receipt, raw: Path, progress):
+    url = _original_target(receipt)
+    config, _, client = _h3()
+    try:
+        authenticated = config.worker_token(url)
+    except H3_ERRORS as exc:
+        raise _explain(exc) from None
+    if not authenticated:
+        raise ColabError("请在 H3 保存原算力端的访问令牌后再取回。")
+    return _download_mesh(
+        client,
+        url,
+        receipt["key"],
+        receipt["marker"],
+        receipt["file"],
+        receipt["resolution"],
+        raw,
+        progress,
+    )
+
+
+def _download_mesh(client, url, key, marker, filename, resolution, raw, progress):
+    graph = _mesh_graph(filename, resolution)
+    progress(mesh_phase="正在等待 Colab 重建", mesh_job_id=key)
+    try:
+        with TemporaryDirectory(dir=raw.parent) as tmp:
             item = _mesh_result(client, url, key, marker, graph, progress)
-            expected = {"filename": name + ".ply", "subfolder": "", "type": "output"}
+            expected = {"filename": Path(filename).stem + ".ply", "subfolder": "", "type": "output"}
             if any(item.get(k) != v for k, v in expected.items()):
                 raise ColabError("返回的网格文件名或目录不符，已停止下载。")
             progress(mesh_phase="正在取回并验证网格")

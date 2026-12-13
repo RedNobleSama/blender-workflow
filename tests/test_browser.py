@@ -11,10 +11,11 @@ from werkzeug.serving import make_server
 from pipeline import candidates, finish, library, server, workflow
 from tests.test_candidates import gallery, picture
 from tests.test_finish import V, glb, params, parent
+from tests.test_recovery import image_fixture
 
 
 @pytest.mark.skipif(os.getenv("FORMA_TEST_UI") != "1", reason="optional Chrome and playwright-core")
-def test_version_workflow(tmp_path):
+def test_version_workflow(tmp_path, monkeypatch):
     browser = os.getenv("FORMA_CHROME") or next(
         (
             path
@@ -60,6 +61,7 @@ def test_version_workflow(tmp_path):
         picture(batch.folder / item["file"], item["index"])
     candidates.publish(batch)
     batch.persist(status="done", stage="generate", seconds={"generate": 1})
+    interrupted, jobs, _ = image_fixture(tmp_path, monkeypatch)
     app = server.create_app(tmp_path)
     with make_server("127.0.0.1", 0, app, threaded=True) as local:
         thread = Thread(target=local.serve_forever, daemon=True)
@@ -74,6 +76,7 @@ def test_version_workflow(tmp_path):
                     sample.folder.name,
                     *(job.folder.name for job in choices),
                     batch.folder.name,
+                    interrupted.folder.name,
                 ],
                 cwd=root,
                 check=False,
@@ -85,8 +88,15 @@ def test_version_workflow(tmp_path):
         finally:
             local.shutdown()
             thread.join(timeout=5)
-    folders = list(tmp_path.iterdir())
-    assert len(folders) == 5
+    folders = [p for p in tmp_path.iterdir() if p.is_dir()]
+    assert len(folders) == 7
+    jobs.submit_image_job.assert_called_once()
+    recovered = next(
+        folder
+        for folder in folders
+        if workflow.read_job(folder)["parent"] == interrupted.folder.name
+    )
+    assert workflow.read_job(recovered)["files"] == ["source.png"]
     selected = next(
         folder for folder in folders if workflow.read_job(folder)["parent"] == batch.folder.name
     )

@@ -1,9 +1,9 @@
 import { createViewer } from './viewer.min.js?v=11';
 import { createSheet } from './sheet.js?v=9';
-import { createFlow } from './flow.js?v=11';
+import { createFlow } from './flow.js?v=12';
 import { createCandidates } from './candidates.js?v=8';
 import { createFinish } from './finish.js?v=11';
-import { createLibrary, versionTitle } from './library.js?v=11';
+import { createLibrary, versionTitle } from './library.js?v=12';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
 const token = $('meta[name="studio-token"]').content;
@@ -784,6 +784,7 @@ function render(job) {
     $('#resultPhoto').src = fileURL(job, hasSource ? 'source.png' : 'preview.png');
 
   const info = [job.candidates ? '多张选图' : modeNames[job.options.mode]];
+  if (job.retrieval) info.push(job.retrieval.kind === 'image' ? '取回参考图' : '取回网格');
   if (job.candidates) info.push(job.files.length + ' / ' + job.candidates.length + ' 张');
   if (job.choice) info.push('来自第 ' + job.choice.index + ' 张 · 种子 ' + job.choice.seed);
   if (job.result) {
@@ -799,7 +800,7 @@ function render(job) {
     info.push(job.options.resolution + '³');
   if (job.stats && (!job.options.prompt || noWebGL))
     info.push(job.stats.triangles.toLocaleString() + ' 三角面');
-  if (job.options.prompt) info.push((job.candidates ? '起始种子 ' : '种子 ') + job.options.seed);
+  if (job.options.prompt && !job.choice) info.push((job.candidates ? '起始种子 ' : '种子 ') + job.options.seed);
   if (job.elapsed) info.push(job.elapsed.toFixed(1) + ' 秒');
   $('#stats').textContent = info.join('   ·   ');
   $('#stats').title = [info.join(' · '), job.sd_prompt].filter(Boolean).join('\n');
