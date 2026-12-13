@@ -1,0 +1,94 @@
+<dialog id="trialDialog" aria-labelledby="trialTitle">
+  <div class="heading">
+    <h2 id="trialTitle">试切与试印</h2>
+    <span id="trialNotice">仅本机计算，不向打印机发送作业</span>
+    <button class="border" id="trialExport" title="导出本版记录 JSON，包含试印备注" aria-label="导出试印记录，包含备注" disabled>{{ icon('download') }}<span>导出记录</span></button>
+    <button class="plain" id="trialRefresh" title="刷新记录" aria-label="刷新试印记录">{{ icon('refresh-cw') }}</button>
+    <button class="plain close" aria-label="关闭试印面板">{{ icon('x') }}</button>
+  </div>
+  <div id="trialBody">
+    <aside id="trialConfig">
+      <div id="trialSource">
+        <img id="trialImage" alt="">
+        <div><strong id="trialName"></strong><span id="trialSize"></span><small id="trialID"></small></div>
+      </div>
+      <div id="trialSwitch" role="group" aria-label="试印记录类型">
+        <button type="button" id="trialSliceMode" aria-pressed="true">{{ icon('layers-3') }}离线试切</button>
+        <button type="button" id="trialRealMode" aria-pressed="false">{{ icon('drafting-compass') }}实物试印</button>
+      </div>
+      <form id="trialSliceForm">
+        <div class="trialHint" id="trialInstall" hidden>没有找到兼容的本机试切配置。可用 3MF 手动切片，在「实物试印」中记录实测结果。</div>
+        <fieldset id="trialSliceFields">
+          <label>拓竹机型<select id="trialMachine" required></select></label>
+          <label>耗材<select id="trialMaterial" required></select></label>
+          <div class="trialSpec"><span>喷嘴 <b>0.4 mm</b></span><span>标准层高 <b>0.20 mm</b></span></div>
+          <div id="trialPlate">打印板 <strong>纹理 PEI 板</strong></div>
+          <label>支撑设置<select id="trialSupport">
+            <option value="both">对照两种设置</option><option value="none">无支撑</option><option value="tree">自动树状支撑</option>
+          </select></label>
+          <button type="submit" class="dark" id="trialGo">{{ icon('play') }}<span>开始离线试切</span></button>
+        </fieldset>
+        <div class="trialHint" id="trialHelp">调用本机 Bambu Studio 计算估时和用料。只保存摘要，临时文件随试切清理。实际打印前请按设备配置重新切片并检查首层和支撑。</div>
+      </form>
+      <form id="trialRealForm" hidden>
+        <fieldset id="trialRealFields">
+          <div class="tPair">
+            <label>机型<input id="trialDevice" type="text" required maxlength="60" placeholder="实际机型"></label>
+            <label>耗材<input id="trialSpool" type="text" required maxlength="60" placeholder="实际耗材"></label>
+            <label>喷嘴 · mm<input id="trialNozzle" type="number" required min="0.001" max="5" step="any" placeholder="直径"></label>
+            <label>层高 · mm<input id="trialLayer" type="number" required min="0.001" max="5" step="any" placeholder="层高"></label>
+            <label>支撑<select id="trialRealSupport" required>
+              <option value="">请选择</option><option value="none">无支撑</option><option value="tree">树状</option>
+              <option value="normal">普通</option><option value="other">其他</option>
+            </select></label>
+            <label>实印结果<select id="trialOutcome"><option value="finished">已完成</option><option value="failed">未完成</option></select></label>
+          </div>
+          <label>打印板（选填）<input id="trialBed" type="text" maxlength="60" placeholder="实际使用的打印板"></label>
+          <div class="tPair">
+            <label>实际用时 · 分<input id="trialMinutes" type="number" min="0.01" max="525600" step="0.01" placeholder="选填"></label>
+            <label>实际用料 · g<input id="trialGrams" type="number" min="0.001" max="1000000" step="any" placeholder="含支撑，选填"></label>
+          </div>
+          <div id="trialReference" hidden>
+            <span id="trialReferenceText" role="status"></span>
+            <button id="trialUnlink" class="border" type="button">取消关联</button>
+          </div>
+          <div id="trialMeasurements">
+            <strong>模型各轴实测 · mm</strong>
+            <div class="tAxes">{% for key in 'XYZ' %}
+              <label>{{ key }}<input type="number" id="trial{{ key }}" aria-label="{{ key }} 轴实测毫米" min="0.001" max="10000" step="any" placeholder="未测"></label>
+            {% endfor %}</div>
+            <small class="trialHint">尺寸、用时或用料至少填一项，未测留空。</small>
+          </div>
+          <label><span id="trialNoteLabel">实物备注</span><input id="trialNote" type="text" maxlength="320" placeholder="例如首层、支撑拆除、装配情况"></label>
+          <input type="hidden" id="trialEditing">
+          <div class="tSubmit">
+            <button type="button" id="trialNew" class="border" hidden>取消修订</button>
+            <button id="trialSave" class="dark" type="submit">保存实测</button>
+          </div>
+        </fieldset>
+      </form>
+      <div id="trialRun" hidden>
+        <div><span id="trialStatus" role="status"></span><b id="trialSteps"></b></div>
+        <div id="trialLine" role="progressbar" aria-label="已完成的试切数" aria-valuemin="0"><i></i></div>
+        <small id="trialBusyText" class="trialHint">关闭后，当前这次试切会继续运行。</small>
+      </div>
+      <div id="trialError" role="alert" hidden></div>
+    </aside>
+    <div id="trialResults">
+      <div id="trialSummary">
+        <div class="trialHead"><h3 id="trialSection">试切对照</h3><span id="trialCount"></span></div>
+        <div id="trialEmpty">
+          {{ icon('layers-3') }}
+          <strong></strong><p></p>
+        </div>
+        <div id="trialCards" hidden></div>
+        <div id="trialDelta" hidden></div>
+      </div>
+      <div id="trialHistory" hidden>
+        <div class="trialHead"><h3>本版记录</h3><span>最近的在前</span></div>
+        <div id="trialList"></div>
+      </div>
+      <p id="trialPrivacy">记录保存在本机，随私用备份恢复。公开设计包不含试印记录。</p>
+    </div>
+  </div>
+</dialog>

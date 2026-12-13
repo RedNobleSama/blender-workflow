@@ -59,7 +59,7 @@ function measure(selected, pose, axis, mm) {
   return { result, gap, error, floor, scale: k };
 }
 
-export function createFinish({ request, select, fileURL, toast, makeLink }) {
+export function createFinish({ request, select, fileURL, toast, makeLink, openTrials }) {
   const dialog = $('#finisher'),
     form = $('#finishForm'),
     host = $('#partCanvas'),
@@ -663,6 +663,8 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
         return a;
       }),
     );
+    $('#openTrials').hidden = !j.files.includes('model.stl');
+    $('#openTrials').onclick = () => openTrials(j);
     const launch = $('#launchBambu');
     launch.hidden = !available;
     $('#handoffHint').textContent = available

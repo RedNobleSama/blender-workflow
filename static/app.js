@@ -5,8 +5,9 @@ import { createSheet } from './sheet.js?v=14';
 import { createHull } from './hull.js?v=16';
 import { createFlow } from './flow.js?v=16';
 import { createCandidates } from './candidates.js?v=14';
-import { createFinish } from './finish.js?v=16';
-import { createLibrary, versionTitle } from './library.js?v=17';
+import { createTrials } from './trials.js?v=18';
+import { createFinish } from './finish.js?v=18';
+import { createLibrary, versionTitle } from './library.js?v=18';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
 const token = $('meta[name="studio-token"]').content;
@@ -120,7 +121,8 @@ async function request(url, data) {
   return result;
 }
 const hull = createHull({ request, select, fileURL, toast });
-const finish = createFinish({ request, select, fileURL, toast, makeLink });
+const { openTrials } = createTrials({ request, fileURL, toast });
+const finish = createFinish({ request, select, fileURL, toast, makeLink, openTrials });
 const gallery = createCandidates({
   request,
   textOptions,
@@ -1022,6 +1024,7 @@ async function historyList(full = false) {
 }
 $('#health').onclick = () => $('#system').showModal();
 const library = createLibrary({
+  openTrials,
   request,
   token,
   names,
@@ -1134,6 +1137,18 @@ async function start() {
     flow.draft(kind, mode, false);
     display('');
     $$('#tabs button').forEach((b) => (b.disabled = true));
+  }
+  if (new URLSearchParams(location.search).get('trial') === '1') {
+    const url = new URL(location.href);
+    url.searchParams.delete('trial');
+    history.replaceState(null, '', url);
+    if (chosen?.status === 'done' && (!key || key === chosen.id) && chosen.files.includes('model.stl'))
+      openTrials(chosen);
+    else {
+      toast('请先从模型库选择一个已导出打印文件的版本。');
+      $('#openShelf').click();
+    }
+    return;
   }
   if (new URLSearchParams(location.search).get('assets') === '1') {
     const url = new URL(location.href);

@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 
-from . import candidates, canvas, hull, library
+from . import candidates, canvas, hull, library, trials
 from .workflow import FINISH_MEDIA, ID_RE, MEDIA, STAGES, read_job
 
 FORMAT = "forma-history-v1"
@@ -23,7 +23,8 @@ MANIFEST = "forma-backup.json"
 ARTIFACTS = frozenset(MEDIA + FINISH_MEDIA + hull.FILES) | {
     f"candidate-{i}.png" for i in range(2, 5)
 }
-EXTRAS = {"job.json", "mask.png", library.ANNOTATION, "stats.json"}
+PRIVATE_LIMITS = {library.ANNOTATION: library.MAX_ANNOTATION, trials.NAME: trials.MAX_SIZE}
+EXTRAS = {"job.json", "mask.png", *PRIVATE_LIMITS, "stats.json"}
 CHUNK = 1024**2
 # Browser downloads are buffered in memory. Use the CLI for large libraries.
 BROWSER_LIMIT = 512 * CHUNK
@@ -176,7 +177,7 @@ def _payload(folder, job):
     # Never walk the folder recursively. Logs, uncommitted outputs and unrelated
     # user files may contain private paths or secrets and are not work products.
     names = _validate(job, folder.name)
-    for extra in ("stats.json", library.ANNOTATION):
+    for extra in ("stats.json", *PRIVATE_LIMITS):
         if (folder / extra).exists() or (folder / extra).is_symlink():
             names.add(extra)
     for name in sorted(names):
@@ -215,34 +216,51 @@ def _transfer(source, target=None, *, limit, collect=False):
     return {"size": size, "sha256": digest.hexdigest()}, data
 
 
+def _check_trial_geometry(doc, entries):
+    if doc is None:
+        return
+    key = doc["job"]
+    if entries.get(f"{key}/model.glb", {}).get("sha256") != doc["digest"]:
+        raise ValueError("试印记录与成品 GLB 不匹配。")
+    stl = entries.get(f"{key}/model.stl", {}).get("sha256")
+    if not stl or any(
+        row["kind"] == "slice" and row["stl_sha256"] != stl for row in doc["entries"]
+    ):
+        raise ValueError("试切记录与当前 STL 不匹配。")
+
+
 def write(runs, stream, *, key=None, limit=MAX_UNPACKED):
     jobs = _snapshot(runs, key)
     entries = {}
     total = 0
     with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED, compresslevel=2) as archive:
         for jid, job in jobs.items():
+            book = None
             for name, item in _payload(runs / jid, job):
                 member = f"{jid}/{name}"
                 with BytesIO(item) if isinstance(item, bytes) else _open_file(item) as source:
                     size = (
                         len(item) if isinstance(item, bytes) else os.fstat(source.fileno()).st_size
                     )
-                    if name == library.ANNOTATION and size > library.MAX_ANNOTATION:
-                        raise ValueError("版本备注过大。")
+                    if name in PRIVATE_LIMITS and size > PRIVATE_LIMITS[name]:
+                        raise ValueError("版本备注或试印记录过大。")
                     if total + size > limit:
                         if limit == BROWSER_LIMIT:
                             raise ValueError("同源文件超过 512 MiB，请使用命令行按来源备份。")
                         raise ValueError("本次备份超过 32 GiB，请按来源分别备份。")
                     with archive.open(member, "w", force_zip64=size >= zipfile.ZIP64_LIMIT) as out:
                         entry, data = _transfer(
-                            source, out, limit=size, collect=name == library.ANNOTATION
+                            source, out, limit=size, collect=name in PRIVATE_LIMITS
                         )
                     if entry["size"] != size:
                         raise ValueError(f"备份期间文件发生变化，请重试，{member}。")
                     if name == library.ANNOTATION:
                         library.validate_annotation(_metadata(data))
+                    elif name == trials.NAME:
+                        book = trials.validate(_metadata(data), job)
                     entries[member] = entry
                     total += size
+            _check_trial_geometry(book, entries)
         manifest = json.dumps(
             {"format": FORMAT, "created": datetime.now(UTC).isoformat(), "files": entries},
             indent=2,
@@ -306,8 +324,8 @@ def _members(archive):
             or not re.fullmatch("[a-f0-9]{64}", entry["sha256"])
         ):
             raise ValueError("文件路径、大小或摘要无效。")
-        if name == library.ANNOTATION and entry["size"] > library.MAX_ANNOTATION:
-            raise ValueError("版本备注过大。")
+        if name in PRIVATE_LIMITS and entry["size"] > PRIVATE_LIMITS[name]:
+            raise ValueError("版本备注或试印记录过大。")
         if name == "job.json" and entry["size"] > METADATA_LIMIT:
             raise ValueError("任务文件过大。")
         total += entry["size"]
@@ -330,7 +348,7 @@ def _unpack(archive, root):
             member = f"{key}/{name}"
             expected = entries[member]
             with archive.open(member) as src:
-                check = name in ("job.json", library.ANNOTATION)
+                check = name == "job.json" or name in PRIVATE_LIMITS
                 with (
                     (root / key / name).open("xb") if root is not None else nullcontext() as output
                 ):
@@ -344,10 +362,12 @@ def _unpack(archive, root):
                 raise ValueError(f"文件校验失败，{member}。")
             if name == library.ANNOTATION:
                 library.validate_annotation(_metadata(data))
+            if name == trials.NAME:
+                _check_trial_geometry(trials.validate(_metadata(data), jobs[key]), entries)
             if name == "job.json":
                 jobs[key] = _metadata(data)
                 required = _validate(jobs[key], key)
-                if names - {library.ANNOTATION, "stats.json"} != required:
+                if names - {*PRIVATE_LIMITS, "stats.json"} != required:
                     raise ValueError(f"文件清单与任务 {key} 的已发布结果不符。")
         if root is not None:
             (root / key / "run.log").write_text(

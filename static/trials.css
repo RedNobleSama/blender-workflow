@@ -1,0 +1,871 @@
+/* Local slice comparison and measurements */
+#openTrials {
+  width: 100%;
+  height: 40px;
+  color: #8df7ef;
+  margin-top: 12px;
+  background: #102938;
+  border-color: #27626b;
+}
+#openTrials .icon:last-child {
+  width: 15px;
+  margin-left: 3px;
+}
+#shelfTrials {
+  color: #96ddee;
+  padding: 0;
+  gap: 5px;
+  height: 29px;
+  font-size: 12px;
+}
+#shelfTrials .icon {
+  width: 15px;
+  height: 15px;
+}
+#shelfTrials:hover {
+  color: white;
+}
+#trialDialog {
+  width: min(1090px, calc(100vw - 52px));
+  height: min(795px, calc(100dvh - 56px));
+  padding: 0;
+  max-height: 100dvh;
+  overflow: hidden;
+  background: #0c1524;
+  border: 1px solid #314961;
+  box-shadow:
+    0 32px 120px #000b,
+    0 0 48px #10557f26;
+}
+#trialDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+#trialDialog .heading {
+  gap: 10px;
+  flex: none;
+  margin: 0;
+  padding: 0 18px 0 24px;
+  background: linear-gradient(112deg, #10303d, #111c2f 34%, #151e34);
+  border-bottom: 1px solid #253c55;
+  height: 65px;
+}
+#trialTitle {
+  white-space: nowrap;
+  letter-spacing: 1px;
+}
+#trialNotice {
+  margin-inline: 10px;
+  color: #a2b9d2;
+  font-size: 12px;
+}
+#trialDialog .heading .icon {
+  height: 16px;
+  width: 16px;
+}
+#trialDialog .heading button {
+  font-size: 12px;
+  height: 33px;
+}
+#trialExport {
+  margin-left: auto;
+  color: #b7e6ed;
+  padding: 0 11px;
+}
+#trialRefresh {
+  width: 32px;
+  padding: 0;
+  color: #a0b7cf;
+}
+#trialWork {
+  flex: 1;
+  min-width: 0;
+}
+#trialBody {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 322px minmax(0, 1fr);
+}
+#trialConfig,
+#trialResults {
+  overflow: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+}
+#trialConfig {
+  border-right: 1px solid #273c54;
+  padding: 20px;
+  background: linear-gradient(180deg, #111e30, #0d1728);
+}
+#trialResults {
+  padding: 22px 24px;
+  background: radial-gradient(ellipse at 80% 0%, #14364b47, transparent 65%), #09111e;
+  display: flex;
+  flex-direction: column;
+}
+#trialResults > * {
+  flex: none;
+}
+#trialSource {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+#trialSource img {
+  width: 68px;
+  height: 68px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid #48607c;
+  background: #122238;
+}
+#trialSource div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 5px;
+}
+#trialSource div > * {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#trialName {
+  font-size: 15px;
+  font-weight: 600;
+}
+#trialSize {
+  font: 12px var(--mono);
+  color: #90ede6;
+}
+#trialID {
+  font: 11px var(--mono);
+  color: #94acc5;
+}
+#trialSwitch {
+  margin: 19px 0 17px;
+  display: flex;
+  padding: 3px;
+  border-radius: 9px;
+  border: 1px solid #2d3c56;
+  background: #081322;
+}
+#trialSwitch button {
+  color: #a9bdd4;
+  gap: 6px;
+  font-size: 13px;
+  height: 33px;
+  border-radius: 6px;
+  flex: 1;
+  padding: 0;
+  background: none;
+  border: 1px solid transparent;
+}
+#trialSwitch button[aria-pressed='true'] {
+  color: #68fff3;
+  border-color: #2a606a;
+  background: #113540;
+}
+#trialDialog[data-mode='actual'] #trialSwitch button[aria-pressed='true'] {
+  color: #ded2ff;
+  border-color: #5c5188;
+  background: #2b2246;
+}
+#trialSwitch .icon {
+  height: 15px;
+  width: 15px;
+}
+#trialDialog fieldset {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+#trialDialog form {
+  margin: 0;
+}
+#trialDialog label,
+#trialMeasurements > strong {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  min-width: 0;
+  color: #acc3de;
+  font-size: 12px;
+  font-weight: 500;
+}
+#trialDialog input:not([type='hidden']),
+#trialDialog select {
+  display: block;
+  width: 100%;
+  height: 37px;
+  min-width: 0;
+  margin: 0;
+  background-color: #0a1525;
+  border: 1px solid #304561;
+  border-radius: 7px;
+  color: #e2efff;
+  font: 13px var(--ui, sans-serif);
+  padding-left: 10px;
+  text-align: left;
+  text-overflow: ellipsis;
+  outline: none;
+}
+#trialDialog input:not([type='hidden']) {
+  padding-right: 5px;
+}
+#trialDialog input[type='number'] {
+  font-family: var(--mono);
+  appearance: textfield;
+}
+#trialDialog input::-webkit-inner-spin-button {
+  appearance: none;
+}
+#trialDialog :is(input, select):focus {
+  border-color: #2bbfc0;
+  box-shadow: 0 0 0 2px #26cfca22;
+}
+#trialDialog input::placeholder {
+  color: #7792ae;
+}
+#trialDialog :is(button, fieldset, select):disabled {
+  opacity: 0.55;
+}
+#trialDialog #trialSave,
+#trialDialog #trialGo {
+  height: 40px;
+  font-size: 14px;
+}
+#trialDialog .trialSpec {
+  display: flex;
+  gap: 9px;
+  margin: 0 0 3px;
+}
+.trialSpec span {
+  font-size: 12px;
+  padding: 7px 9px;
+  flex: 1;
+  white-space: nowrap;
+  border: 1px solid #283e56;
+  border-radius: 7px;
+  color: #93b2cd;
+  background: #142036;
+  text-align: center;
+}
+.trialSpec b {
+  font: 12px var(--mono);
+  color: #dfedf7;
+  margin-left: 5px;
+}
+#trialDialog .trialHint,
+#trialError,
+#trialPrivacy,
+#trialBusyText {
+  display: block;
+  font-size: 12px;
+  line-height: 1.8;
+  color: #99aec6;
+}
+#trialHelp,
+#trialError,
+#trialInstall {
+  margin-top: 14px;
+}
+#trialInstall {
+  color: #d9c1a7;
+}
+#trialError {
+  color: #ffb294;
+  overflow-wrap: anywhere;
+}
+#trialRun {
+  margin-top: 13px;
+  border-top: 1px solid #263b52;
+  padding-top: 12px;
+}
+#trialRun > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #73f5e8;
+}
+#trialSteps {
+  font: 12px var(--mono);
+  white-space: nowrap;
+}
+#trialLine {
+  width: 100%;
+  height: 6px;
+  margin-top: 10px;
+  background: #263750;
+  border-radius: 5px;
+  overflow: hidden;
+  position: relative;
+}
+#trialLine i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #17c9cc, #67ffe2);
+  transition: width 0.22s;
+}
+#trialDialog[aria-busy='true'] #trialLine::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 30%, #65ffed60 52%, transparent 70%);
+  animation: trialPulse 1.6s infinite;
+}
+@keyframes trialPulse {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+#trialBusyText {
+  margin-top: 8px;
+  font-size: 11px;
+}
+#trialDialog #trialRealFields {
+  gap: 12px;
+}
+.tPair,
+.tAxes,
+.tSubmit {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 8px;
+}
+#trialDialog .tAxes {
+  margin-top: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#trialMeasurements .trialHint {
+  margin-top: 6px;
+  font-size: 11px;
+}
+#trialDialog #trialRealFields :is(select, input:not([type='hidden'])) {
+  height: 34px;
+}
+.tSubmit {
+  display: flex;
+  gap: 7px;
+}
+#trialNew {
+  padding: 0 10px;
+  font-size: 12px;
+}
+#trialSave {
+  flex: 1;
+}
+#trialDialog .trialHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+#trialDialog h3 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+  letter-spacing: 0.5px;
+}
+.trialHead span {
+  font-size: 12px;
+  color: #91a8c2;
+}
+#trialEmpty {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  gap: 11px;
+  min-height: 315px;
+  padding: 28px 16px;
+  border: 1px dashed #2a495f;
+  border-radius: 13px;
+  background:
+    linear-gradient(90deg, #256a8720 1px, transparent 1px),
+    linear-gradient(#256a8720 1px, transparent 1px),
+    radial-gradient(ellipse at center, #16304677, #0c172888);
+  background-size:
+    32px 32px,
+    32px 32px,
+    100% 100%;
+  text-align: center;
+}
+#trialEmpty .icon {
+  width: 43px;
+  height: 43px;
+  color: #48c4c5;
+  stroke-width: 1.2;
+  margin-bottom: 5px;
+}
+#trialEmpty strong {
+  font-size: 15px;
+}
+#trialEmpty p {
+  line-height: 1.8;
+  color: #a7bed8;
+  max-width: 330px;
+  margin: 0;
+}
+#trialCards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.tCard {
+  border: 1px solid #2f5364;
+  background: linear-gradient(118deg, #102938, #111c2f 62%);
+  border-radius: 12px;
+  padding: 16px 18px 13px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tCard:only-child {
+  grid-column: 1 / -1;
+}
+.tCard.tAlert {
+  border-color: #5c483d;
+  background: linear-gradient(118deg, #2c2527, #131c2e 64%);
+}
+.tCard[data-kind='actual']:not(.tAlert) {
+  border-color: #434067;
+  background: linear-gradient(118deg, #232344, #111c2f 62%);
+}
+#trialDialog select.tChoice {
+  height: 33px;
+  font-weight: 600;
+  font-size: 14px;
+  background-color: #07112170;
+  color: #dceffc;
+  border-color: #52698177;
+}
+#trialDialog select.tChoice:disabled {
+  opacity: 1;
+}
+#trialDialog .tMachine {
+  margin: 9px 0 7px;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #a9c1da;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#trialDialog .tSetup {
+  margin: 0 0 5px;
+  font-size: 11px;
+  color: #b5a6e4;
+}
+.tNumber {
+  color: #6afdeb;
+  font: 500 clamp(18px, 1.75vw, 24px) / 1.4 var(--mono);
+  margin-bottom: 11px;
+  letter-spacing: -0.7px;
+}
+.tAlert .tNumber {
+  color: #ffcf99;
+}
+.tMetric {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  color: #9ab2cd;
+  border-top: 1px solid #7897ae29;
+  padding: 8px 0;
+  font-size: 12px;
+  gap: 3px;
+}
+.tMetric b {
+  font: 13px var(--mono);
+  color: #e1effa;
+  white-space: nowrap;
+}
+.tOffset {
+  width: 100%;
+  font: 12px var(--mono);
+  color: #cdbbff;
+  text-align: right;
+}
+.tAdvisory {
+  background: #113a403d;
+  border-radius: 7px;
+  padding: 8px 10px;
+  margin-top: 7px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: #8bddd7;
+  overflow-wrap: anywhere;
+}
+.tAlert .tAdvisory {
+  background: #56362155;
+  color: #ffd09d;
+}
+.tCard[data-kind='actual'] .tAdvisory {
+  color: #decfff;
+  background: #32295677;
+}
+.tTime {
+  font: 11px var(--mono);
+  color: #91a7c1;
+  margin-top: auto;
+  padding-top: 12px;
+}
+#trialDelta {
+  border-radius: 7px;
+  padding: 11px;
+  background: #0f2234;
+  color: #abd5eb;
+  text-align: center;
+  font-size: 13px;
+  margin-top: 11px;
+  line-height: 1.6;
+}
+#trialHistory {
+  margin-top: 24px;
+}
+#trialHistory h3 {
+  font-size: 14px;
+}
+#trialList {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.tRow {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 11px;
+  background: #101c2e;
+  border: 1px solid #253751;
+  border-radius: 9px;
+  padding: 11px 14px;
+}
+.tIndex {
+  color: #91a7c1;
+  font: 12px var(--mono);
+}
+.tBadge {
+  border-radius: 5px;
+  color: #7fe2dc;
+  background: #0e383e;
+  font-size: 11px;
+  padding: 3px 6px;
+  white-space: nowrap;
+}
+.tBadge[data-kind='actual'] {
+  background: #2c264c;
+  color: #d3beff;
+}
+.tRowInfo {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.tRowInfo > * {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.tRowInfo strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: #d8e9fa;
+}
+.tRowInfo small {
+  font-size: 11px;
+  color: #97adc6;
+}
+.tRow button {
+  font-size: 12px;
+  height: 32px;
+  color: #a5daec;
+  white-space: nowrap;
+  padding: 0 10px;
+}
+#trialPrivacy {
+  margin: auto 0 0;
+  padding-top: 20px;
+  color: #879eb7;
+}
+@media (max-width: 960px) {
+  #trialDialog {
+    width: calc(100vw - 24px);
+    height: calc(100dvh - 28px);
+  }
+  #trialBody {
+    grid-template-columns: 287px minmax(0, 1fr);
+  }
+  #trialConfig,
+  #trialResults {
+    padding: 16px;
+  }
+  #trialCards {
+    gap: 10px;
+  }
+  .tCard {
+    padding: 12px;
+  }
+  .tNumber {
+    font-size: 17px;
+  }
+  #trialDialog .tMachine {
+    white-space: normal;
+    line-height: 1.4;
+  }
+}
+@media (max-width: 760px) {
+  #trialDialog {
+    width: 100vw;
+    height: 100dvh;
+    border: none;
+    border-radius: 0;
+  }
+  #trialDialog .heading {
+    height: 55px;
+    padding: 0 12px;
+    gap: 6px;
+  }
+  #trialTitle {
+    font-size: 16px;
+  }
+  #trialNotice {
+    display: none;
+  }
+  #trialBody {
+    display: block;
+    overflow: auto;
+  }
+  #trialConfig,
+  #trialResults {
+    padding: 16px;
+    overflow: visible;
+  }
+  #trialConfig {
+    border: 0;
+    border-bottom: 1px solid #273c54;
+  }
+  #trialSource img {
+    width: 50px;
+    height: 50px;
+  }
+  #trialSwitch {
+    margin: 14px 0;
+  }
+  #trialSliceFields {
+    gap: 12px;
+  }
+  #trialHelp {
+    font-size: 11px;
+  }
+  .tCard {
+    padding: 12px;
+  }
+  #trialEmpty {
+    min-height: 200px;
+  }
+  #trialDialog #trialRealFields input {
+    font-size: 16px;
+  }
+  #trialDialog .trialHead h3 {
+    font-size: 15px;
+  }
+  #trialCards {
+    gap: 9px;
+  }
+  #trialDelta {
+    font-size: 12px;
+  }
+  #trialPrivacy {
+    padding-top: 14px;
+  }
+  .tRow {
+    padding: 10px;
+    gap: 7px;
+  }
+  .tRow button {
+    padding: 0 7px;
+  }
+  #trialSize {
+    font-size: 12px;
+  }
+}
+@media (max-width: 480px) {
+  #trialExport span,
+  .tIndex {
+    display: none;
+  }
+  #trialExport {
+    width: 33px;
+    padding: 0;
+  }
+  #trialResults {
+    padding: 15px 12px;
+  }
+  #trialDialog .tMachine {
+    white-space: normal;
+    font-size: 11px;
+    line-height: 1.6;
+  }
+  #trialDialog select.tChoice {
+    font-size: 12px;
+    padding-left: 5px;
+    padding-right: 23px;
+    background-position: right 5px center;
+    background-size: 13px;
+  }
+  .tCard {
+    padding: 10px;
+  }
+  .tNumber {
+    font-size: 15px;
+    line-height: 1.6;
+    letter-spacing: -0.4px;
+  }
+  .tMetric {
+    font-size: 11px;
+  }
+  .tMetric b {
+    font-size: 12px;
+  }
+  .tAdvisory {
+    font-size: 11px;
+    padding: 7px;
+  }
+  .tTime,
+  .tOffset {
+    font-size: 10px;
+  }
+  #trialDialog .trialSpec span {
+    padding: 6px;
+  }
+  #trialMeasurements .trialHint {
+    font-size: 11px;
+  }
+}
+@media (max-width: 359px) {
+  #trialCards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #trialDialog .trialSpec b {
+    font-size: 11px;
+  }
+  #trialConfig {
+    padding-inline: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #trialDialog[aria-busy='true'] #trialLine::after {
+    animation: none;
+  }
+}
+#trialPlate {
+  font-size: 12px;
+  color: #93b2cd;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -4px 0 0;
+}
+#trialPlate strong {
+  font-size: 12px;
+  color: #cddff5;
+  font-weight: 500;
+}
+.tSetup {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .tCard[data-kind='slice'] .tMetric {
+    gap: 4px 10px;
+  }
+  .tCard[data-kind='slice'] .tMetric:first-of-type b {
+    width: 100%;
+    text-align: right;
+  }
+  .tMetric b {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+#trialReference:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-left: 2px solid #4addd6;
+  padding: 4px 0 4px 8px;
+  color: #8de2db;
+  font-size: 12px;
+  line-height: 1.6;
+}
+#trialReference.tChanged {
+  color: #ffcc8a;
+  border-color: #c38e57;
+}
+#trialUnlink {
+  flex-shrink: 0;
+  margin-left: auto;
+  height: 28px;
+  font-size: 11px;
+  padding: 0 7px;
+}
+.tCard[data-kind='actual'] .tMetric b {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#trialDialog .tMetric > .tOffset {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 761px) {
+  #trialDialog[data-mode='actual'] #trialConfig {
+    padding-block: 14px;
+    scroll-padding-bottom: 62px;
+  }
+  #trialDialog[data-mode='actual'] #trialSource img {
+    width: 56px;
+    height: 56px;
+  }
+  #trialDialog[data-mode='actual'] #trialSwitch {
+    margin: 12px 0;
+  }
+  #trialDialog #trialRealFields {
+    gap: 9px;
+  }
+  #trialRealFields .tPair {
+    row-gap: 9px;
+  }
+  #trialDialog #trialRealFields label {
+    gap: 4px;
+  }
+  #trialDialog #trialRealFields :is(select, input:not([type='hidden'])) {
+    height: 32px;
+  }
+  #trialDialog .tAxes {
+    margin-top: 4px;
+  }
+  #trialDialog #trialRealFields .tSubmit {
+    position: sticky;
+    bottom: -14px;
+    background: #0d1728;
+    padding: 7px 0;
+    box-shadow: 0 -6px 9px #0d1728;
+  }
+  #trialDialog #trialReference:not([hidden]) {
+    padding-block: 0;
+  }
+}

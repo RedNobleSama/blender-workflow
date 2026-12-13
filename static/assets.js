@@ -10,8 +10,8 @@ import {
   dimensions,
   states,
   missing,
-} from './assets-model.mjs?v=17';
-import { createAssetDetail, putImage, statusText, triangles } from './asset-detail.js?v=17';
+} from './assets-model.mjs?v=18';
+import { createAssetDetail, putImage, statusText, triangles } from './asset-detail.js?v=18';
 const $ = (q) => document.querySelector(q);
 const size = 24;
 export function createShelf(options) {

@@ -1,5 +1,5 @@
 import { createViewer } from './viewer.min.js?v=15';
-import { available, label, dimensions } from './assets-model.mjs?v=17';
+import { available, label, dimensions } from './assets-model.mjs?v=18';
 
 const $ = (q) => document.querySelector(q);
 const media = [

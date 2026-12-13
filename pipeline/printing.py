@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import struct
@@ -87,7 +88,7 @@ def _package(out, xyz, faces, update):
             xml.write(END)
 
 
-def export_print(folder: Path, report: dict, update):
+def _verified_geometry(folder: Path, report: dict):
     if not report["closed"]:
         raise ValueError("模型未通过封闭性检查，已保留 Blender 和 GLB。")
     mesh = read_glb(folder / "model.glb")
@@ -95,14 +96,40 @@ def export_print(folder: Path, report: dict, update):
         raise ValueError("导出模型已变化，请重新执行检查。")
     xyz = mesh.points * np.float32(1000)
     xyz[:, 2] -= xyz[:, 2].min()
+    return xyz, mesh.faces
+
+
+def verified_stl(folder: Path, report: dict, target: Path):
+    """Rebuild the published geometry for the slicer, never pass it an editable project."""
+    source = folder / "model.stl"
+    xyz, faces = _verified_geometry(folder, report)
+    if (
+        source.is_symlink()
+        or not source.is_file()
+        or source.stat().st_size != 84 + 50 * len(faces)
+        or len(faces) != report.get("triangles")
+        or not np.allclose(np.ptp(xyz, axis=0), report["dimensions_mm"], rtol=0, atol=0.001)
+    ):
+        raise ValueError("打印文件或模型尺寸与成品记录不一致，请重新导出。")
+    with target.open("xb") as stream:
+        _stl(stream, xyz, faces, lambda *_: None)
+    with target.open("rb") as copy, source.open("rb") as published:
+        digest = hashlib.file_digest(copy, "sha256").hexdigest()
+        if digest != hashlib.file_digest(published, "sha256").hexdigest():
+            raise ValueError("STL 与当前成品网格不一致，请重新导出。")
+    return digest
+
+
+def export_print(folder: Path, report: dict, update):
+    xyz, faces = _verified_geometry(folder, report)
     stl = folder / ".part.stl"
     package = folder / ".part.3mf"
     try:
         with stl.open("wb") as stream:
-            _stl(stream, xyz, mesh.faces, update)
-        _package(package, xyz, mesh.faces, update)
+            _stl(stream, xyz, faces, update)
+        _package(package, xyz, faces, update)
         update("校验打印文件", 0, 1)
-        if stl.stat().st_size != 84 + 50 * len(mesh.faces):
+        if stl.stat().st_size != 84 + 50 * len(faces):
             raise ValueError("STL 文件写入不完整。")
         with zipfile.ZipFile(package) as archive:
             if archive.testzip():

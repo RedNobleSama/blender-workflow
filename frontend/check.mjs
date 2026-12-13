@@ -34,6 +34,8 @@ try {
         (req.method() === 'POST' && u.pathname === '/api/jobs') ||
         u.pathname === '/api/reference/cutout' ||
         u.pathname === '/api/views/check' ||
+        u.pathname === '/api/jobs/' + large + '/slice' ||
+        u.pathname === '/api/jobs/' + large + '/trials' ||
         u.pathname === '/api/jobs/' + large + '/annotation' ||
         u.pathname === '/api/jobs/' + large + '/backup' ||
         u.pathname === '/api/jobs/' + large + '/base' ||
@@ -593,6 +595,51 @@ try {
   await visible(view3d);
   await page.keyboard.press('Escape');
   await visible('#shelfBack');
+  await click('#shelfTrials');
+  await visible('#trialMachine:enabled');
+  assert.equal(await get('#trialMachine').inputValue(), '');
+  assert(await get('#trialGo').isDisabled());
+  await get('#trialMachine').selectOption('A1 mini');
+  await click('#trialGo');
+  await visible('#trialLine[aria-valuenow="2"]');
+  assert.equal(await get('.tCard').count(), 2);
+  assert.match(await get('#trialDelta').innerText(), /3 分 .*0\.28 m/);
+  assert.match(await get('#trialCards').innerText(), /局部悬空/);
+  assert(await get('#trialBody').evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
+  await click('#trialRealMode');
+  await get('#trialX').fill('39.9');
+  await click('#trialList .tRow:first-child button');
+  assert.equal(await get('#trialDevice').inputValue(), 'A1 mini');
+  assert.equal(await get('#trialRealSupport').inputValue(), 'tree');
+  assert.equal(await get('#trialX').inputValue(), '39.9');
+  await get('#trialZ').fill('80.2');
+  assert.match(await get('#trialReferenceText').textContent(), /关联试切 02/);
+  await get('#trialLayer').fill('0.1');
+  assert.match(await get('#trialReferenceText').textContent(), /设置已变/);
+  await get('#trialLayer').fill('0.2');
+  await get('#trialMinutes').fill('62.5');
+  await get('#trialGrams').fill('10.2');
+  await click('#trialSave');
+  await visible('#trialCards [data-kind="actual"]');
+  assert.match(await get('#trialCards').innerText(), /\+0\.200 mm/);
+  assert.match(await get('#trialCards').innerText(), /少用时 30 秒/);
+  assert.match(await get('#trialCards').innerText(), /\+0\.260 g/);
+  await click('#trialList .tRow:first-child button');
+  assert.equal(await get('#trialMinutes').inputValue(), '62.5');
+  assert.equal(await get('#trialGrams').inputValue(), '10.2');
+  await click('#trialUnlink');
+  assert(await get('#trialReference').isHidden());
+  await click('#trialNew');
+  const [downloadLog] = await Promise.all([page.waitForEvent('download'), click('#trialExport')]);
+  const report = JSON.parse(await readFile(await downloadLog.path(), 'utf8'));
+  assert.equal(report.entries[2].slice_number, 2);
+  assert.deepEqual(report.entries[2].usage_difference, { seconds: -30, grams: 0.26 });
+  assert.deepEqual(
+    report.entries[2].deviations.map((x) => x?.mm ?? null),
+    [-0.1, null, 0.2],
+  );
+  await page.keyboard.press('Escape');
+  await get('#shelfTrials').filter({ hasText: '3' }).waitFor();
   await click('#shelfFilesTab');
   await visible('#shelfFiles a[href*="model.glb"]');
   assert(await get('#shelfPack').isHidden());
@@ -659,6 +706,11 @@ try {
   await click('#shelfClear');
   assert.equal(await get('#shelfPage').innerText(), '1 / 3');
   assert(await get('#shelfPrev').isDisabled());
+  await page.goto(origin + '/?trial=1#' + large);
+  await visible('#trialCards .tCard:nth-child(2)');
+  assert.match(await get('#trialCount').textContent(), /2 次试切 · 1 次实印/);
+  assert.equal(await get('#trialMachine').inputValue(), '');
+  assert(!page.url().includes('trial='));
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

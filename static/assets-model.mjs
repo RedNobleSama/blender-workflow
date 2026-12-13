@@ -174,6 +174,8 @@ export const states = {
   all: () => true,
   model: completed,
   print: printed,
+  sliced: (j) => j.trials?.slices > 0,
+  measured: (j) => j.trials?.actual > 0,
   star: (j) => !!j.annotation?.favorite,
   texture: (j) => available(j, 'basecolor.png'),
   repair: (j) => available(j, 'repair-report.json'),

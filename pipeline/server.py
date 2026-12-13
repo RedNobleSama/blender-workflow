@@ -26,6 +26,8 @@ from . import (
     printing,
     recovery,
     repair,
+    slicing,
+    trials,
 )
 from .workflow import BLENDER, ID_RE, ROOT, RUNS, Job, Options, installed, read_job
 
@@ -44,6 +46,8 @@ def create_app(runs: Path = RUNS):
     annotation_lock = RLock()
     audit_slot = BoundedSemaphore(1)
     backup_slot = BoundedSemaphore(1)
+    slice_slot = BoundedSemaphore(1)
+    trial_lock = RLock()
     reference_slot = BoundedSemaphore(1)
     token = secrets.token_urlsafe(24)
 
@@ -148,6 +152,8 @@ def create_app(runs: Path = RUNS):
         if result := job.get("result"):
             record["dimensions_mm"] = result.get("dimensions_mm")
             record["closed"] = result.get("closed")
+        if "model.stl" in job["files"] and (runs / key / trials.NAME).exists():
+            record["trials"] = trials.summary(runs / key, job)
         record["triangles"] = job.get("stats", {}).get("triangles")
         if "finish" in job:
             record["finish"] = {
@@ -681,6 +687,67 @@ def create_app(runs: Path = RUNS):
                 download_name=f"forma-{key}{Path(name).suffix}",
             )
         return send_from_directory(runs / key, name, as_attachment=bool(request.args.get("save")))
+
+    def trial_request():
+        request.max_content_length = 8192
+        if request.content_length and request.content_length > 8192:
+            abort(400, "试印参数过长。")
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or type(data.get("revision")) is not int:
+            abort(400, "请刷新后填写本次试印参数。")
+        return data
+
+    @app.route("/api/jobs/<key>/trials", methods=["GET", "POST"])
+    def print_trials(key):
+        job = get_job(key)
+        folder = runs / key
+        try:
+            if request.method != "POST":
+                return jsonify(book=trials.read(folder, job), profiles=slicing.choices())
+            data = trial_request()
+            if data.keys() != {"revision", "index", "trial"}:
+                raise ValueError("请提交实物试印信息。")
+            entry = {"kind": "actual", **trials.actual(data["trial"])}
+            with trial_lock:
+                book = trials.save(
+                    folder, job, entry, revision=data["revision"], index=data["index"]
+                )
+            return jsonify(book=book)
+        except library.Conflict as exc:
+            abort(409, str(exc))
+        except ValueError as exc:
+            abort(400, str(exc))
+        except OSError:
+            abort(500, "本地试印记录读写失败，请检查目录权限和磁盘空间。")
+
+    @app.post("/api/jobs/<key>/slice")
+    def slice_model(key):
+        job = get_job(key)
+        folder = runs / key
+        data = trial_request()
+        if data.keys() != {"revision", "settings"}:
+            abort(400, "请先选择本机试切参数。")
+        if not slice_slot.acquire(blocking=False):
+            abort(429, "已有离线试切正在运行，请稍后再试。")
+        try:
+            before = trials.read(folder, job)
+            if before["revision"] != data["revision"]:
+                raise library.Conflict("其他页面已更新试印记录，请刷新后再试。")
+            entry = slicing.run(folder, job["result"], data["settings"])
+            with trial_lock:
+                fresh = get_job(key)
+                if trials.empty(fresh)["digest"] != before["digest"]:
+                    raise library.Conflict("试切期间成品发生变化，请刷新任务。")
+                book = trials.save(folder, fresh, entry, revision=before["revision"])
+            return jsonify(book=book)
+        except library.Conflict as exc:
+            abort(409, str(exc))
+        except ValueError as exc:
+            abort(400, str(exc))
+        except OSError:
+            abort(500, "离线试切失败，请检查安装目录、磁盘空间和权限。")
+        finally:
+            slice_slot.release()
 
     @app.post("/api/jobs/<key>/open-bambu")
     def open_bambu(key):

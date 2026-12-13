@@ -1,6 +1,6 @@
 import { createComparison } from './compare.js?v=15';
-import { createShelf } from './assets.js?v=17';
-import { roots, available, bundle, completed, normalize, splitTags } from './assets-model.mjs?v=17';
+import { createShelf } from './assets.js?v=18';
+import { roots, available, bundle, completed, normalize, splitTags } from './assets-model.mjs?v=18';
 
 const $ = (q) => document.querySelector(q);
 const byId = (id) => '/api/jobs/' + id;
@@ -24,6 +24,7 @@ function warn(el, message = '') {
 }
 
 export function createLibrary({
+  openTrials,
   request,
   token,
   names,
@@ -244,6 +245,7 @@ export function createLibrary({
     }
   }
   const shelf = createShelf({
+    openTrials,
     fileURL,
     bytes,
     when,

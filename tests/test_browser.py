@@ -8,7 +8,7 @@ from threading import Thread
 import pytest
 from werkzeug.serving import make_server
 
-from pipeline import candidates, finish, library, server, workflow
+from pipeline import candidates, finish, library, printing, server, slicing, trials, workflow
 from tests.test_candidates import gallery, picture
 from tests.test_finish import F, V, glb, params, parent
 from tests.test_hull import images
@@ -48,13 +48,17 @@ def test_version_workflow(tmp_path, monkeypatch):
     choices = []
     for size in (40, 80):
         job = workflow.Job.refine(
-            sample.data, params(sample.folder / "model.glb", mm=size), root=tmp_path
+            sample.data,
+            params(sample.folder / "model.glb", mm=size, package=size == 80),
+            root=tmp_path,
         )
         job.perform("inspect")
         # Use a real binary GLB in metres. The two tetrahedra differ only in scale.
         (job.folder / "model.glb").write_bytes(tetrahedron(V * (size / 4000)))
         report = finish.inspect_result(job.folder, job.data["finish"], job.data["input_report"])
         job.publish_report(report)
+        if size == 80:
+            printing.export_print(job.folder, report, lambda *_: None)
         job.persist(
             status="done", stage="blender", files=job.media(), stats={"vertices": 4, "triangles": 4}
         )
@@ -73,6 +77,33 @@ def test_version_workflow(tmp_path, monkeypatch):
         status="done", stage="blender", seconds={"hull": 1, "blender": 1}, files=views.media()
     )
     damaged = parent(tmp_path, tetrahedron(V, F[:-1]))
+
+    # Browser flow is independent of the optional local slicer. The CLI has its
+    # own integration fixture in test_trials.
+    def simulate_slice(folder, report, settings):
+        assert folder == choices[-1].folder
+        assert settings["machine"] == "A1 mini" and settings["material"] == "Bambu PLA Basic"
+        tree = settings["support"] == "tree"
+        return {
+            **settings,
+            "kind": "slice",
+            "layer_mm": 0.2,
+            "nozzle_mm": 0.4,
+            "engine": "Bambu Studio 2.9.2.65",
+            "layers": 400,
+            "seconds": 3600 + int(tree) * 180,
+            "filament_mm": 3000 + int(tree) * 280,
+            "filament_g": 9.09 + int(tree) * 0.85,
+            "profile_sha256": "b" * 64,
+            "plate": "Textured PEI Plate",
+            "infill_percent": 15,
+            "used_support": tree,
+            "warning": "" if tree else "局部悬空",
+            "stl_sha256": "f" * 64,
+        }
+
+    monkeypatch.setattr(slicing, "choices", lambda: {"A1 mini": ["Bambu PLA Basic"]})
+    monkeypatch.setattr(slicing, "run", simulate_slice)
     app = server.create_app(tmp_path)
     with make_server("127.0.0.1", 0, app, threaded=True) as local:
         thread = Thread(target=local.serve_forever, daemon=True)
@@ -124,3 +155,6 @@ def test_version_workflow(tmp_path, monkeypatch):
     assert library.annotation(choices[-1].folder)["favorite"] is True
     assert library.annotation(choices[-1].folder)["tags"] == ["试印", "PLA Basic"]
     assert library.annotation(sample.folder)["revision"] == 0
+    entries = trials.read(choices[-1].folder, choices[-1].data)["entries"]
+    assert [r["kind"] for r in entries] == ["slice", "slice", "actual"]
+    assert entries[-1]["measured_mm"] == [39.9, None, 80.2]

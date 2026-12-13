@@ -151,3 +151,85 @@ const many = Array.from({ length: 12000 }, (_, i) => ({
 })).reverse();
 assert.equal(map(many).get('12000'), '1');
 assert.equal(lineage({ id: '1', versions: many }).at(-1).depth, 11999);
+
+// Estimates are compared only with the same fully resolved profile and geometry.
+const { errors, duration, sliceComparison, signed, exported, usageDifference, sameSetup } =
+  await import('../static/trial-model.mjs');
+const a = {
+  kind: 'slice',
+  machine: 'A1 mini',
+  engine: 'test',
+  seconds: 3344,
+  filament_mm: 10128.31,
+  filament_g: 30.7,
+  profile_sha256: 'a',
+};
+const b = { ...a, seconds: 3628, filament_mm: 10445.43, filament_g: 31.66 };
+assert.match(sliceComparison(a, b, '01', '02'), /02 相比 01 .*4 分 44 秒.*0\.32 m.*\+0\.96 g/);
+assert.match(sliceComparison(b, a, '02', '01'), /节省 .*少用料 .*\-0\.96 g/);
+assert.match(sliceComparison(a, { ...b, profile_sha256: 'b' }, '01', '02'), /配置/);
+assert.equal(duration(0), '0 秒');
+assert.equal(duration(3600), '1 时 0 分');
+assert.equal(signed(-0.00001, 3), '0.000');
+const dims = [40, 60, 80],
+  read = [39.85, null, 80.25];
+assert.deepEqual(errors(dims, read), [
+  { axis: 'X', mm: -0.15, percent: -0.375 },
+  null,
+  { axis: 'Z', mm: 0.25, percent: 0.3125 },
+]);
+const actual = { kind: 'actual', outcome: 'finished', measured_mm: read };
+const record = exported({
+  dimensions_mm: dims,
+  entries: [a, actual, { kind: 'actual', outcome: 'failed' }],
+});
+assert.equal(record.entries[1].deviations[0].mm, -0.15);
+assert(!actual.deviations && !record.entries[0].deviations && !record.entries[2].deviations);
+const reference = {
+  ...b,
+  plate: 'Textured PEI Plate',
+  nozzle_mm: 0.4,
+  layer_mm: 0.2,
+  support: 'tree',
+  material: 'PLA',
+};
+const usage = {
+  ...actual,
+  machine: reference.machine,
+  material: 'PLA',
+  plate: '纹理 PEI 板',
+  layer_mm: 0.2,
+  nozzle_mm: 0.4,
+  support: 'tree',
+  slice_number: 1,
+  used_g: 32.1,
+  elapsed_seconds: 3600,
+};
+const book = { dimensions_mm: dims, entries: [reference, usage] };
+assert.equal(sameSetup(usage, reference), true);
+assert.equal(sameSetup({ ...usage, plate: '' }, reference), false);
+assert.deepEqual(usageDifference(usage, book), { seconds: -28, grams: 0.44 });
+assert.deepEqual(exported(book).entries[1].usage_difference, { seconds: -28, grams: 0.44 });
+assert.equal(usage.usage_difference, undefined);
+assert.deepEqual(usageDifference({ ...usage, used_g: null }, book), { seconds: -28, grams: null });
+assert.deepEqual(usageDifference({ ...usage, elapsed_seconds: null, used_g: 31.66 }, book), {
+  seconds: null,
+  grams: 0,
+});
+for (const change of [
+  { outcome: 'failed' },
+  { slice_number: 0 },
+  { slice_number: 2 },
+  { support: 'none' },
+  { layer_mm: 0.1 },
+  { elapsed_seconds: null, used_g: null },
+]) {
+  assert.equal(usageDifference({ ...usage, ...change }, book), null);
+}
+const withCounts = [
+  { ...ready, trials: { slices: 2, actual: 0 } },
+  { ...root, trials: { slices: 0, actual: 1 } },
+];
+const counted = groupsFor(withCounts, map(withCounts));
+assert.equal(searchGroups(counted, { state: 'sliced' })[0].matches.length, 1);
+assert.equal(searchGroups(counted, { state: 'measured' })[0].matches[0].id, root.id);

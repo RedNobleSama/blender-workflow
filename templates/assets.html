@@ -22,6 +22,7 @@
         <select id="shelfMore" aria-label="更多状态">
           <option value="">更多</option><option value="working">排队和运行中</option>
           <option value="unfinished">所有未完成</option><option value="texture">有贴图</option>
+          <option value="sliced">有试切记录</option><option value="measured">有试印记录</option>
           <option value="repair">已修复</option><option value="missing">缺少文件</option>
         </select>
       </div>
@@ -58,6 +59,7 @@
         <p id="shelfNote" hidden></p>
         <div id="shelfTags"></div>
         <button id="shelfPeek" class="plain" aria-haspopup="dialog">{{ icon('scan-eye') }}<span>三维预览</span></button>
+        <button id="shelfTrials" class="plain" aria-haspopup="dialog" hidden>{{ icon('printer') }}<span>试切与试印</span></button>
         <button id="shelfEdit" class="plain" aria-haspopup="dialog">{{ icon('notebook-pen') }}版本详情与标签</button>
       </div>
       <div id="shelfActions">

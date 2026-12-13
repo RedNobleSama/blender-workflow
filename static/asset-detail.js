@@ -1,4 +1,4 @@
-import { createQuickView } from './peek.js?v=17';
+import { createQuickView } from './peek.js?v=18';
 import {
   available,
   bundle,
@@ -12,7 +12,7 @@ import {
   sourceLabels,
   thumbnail,
   usage,
-} from './assets-model.mjs?v=17';
+} from './assets-model.mjs?v=18';
 
 const $ = (q) => document.querySelector(q);
 export const el = (kind, cls, content) => {
@@ -64,6 +64,7 @@ const dateShort = new Intl.DateTimeFormat('zh-CN', {
 });
 
 export function createAssetDetail({
+  openTrials,
   fileURL,
   bytes,
   when,
@@ -229,6 +230,18 @@ export function createAssetDetail({
         return b;
       }),
     );
+    const trials = $('#shelfTrials');
+    trials.hidden = !j.files.includes('model.stl') || j.status !== 'done';
+    const counts = (j.trials?.slices || 0) + (j.trials?.actual || 0);
+    trials.querySelector('span').textContent = j.trials?.unreadable
+      ? '试印记录异常'
+      : '试切与试印' + (counts ? ' · ' + counts : '');
+    trials.onclick = () => {
+      // If the viewport narrows while printing details are open, return
+      // to the same version instead of sending the user back to the grid.
+      $('#shelf').classList.add('inspecting');
+      openTrials(j);
+    };
     const pack = $('#shelfPack');
     pack.hidden = !bundle(j);
     if (pack.hidden) pack.removeAttribute('href');
