@@ -14,7 +14,7 @@ from threading import BoundedSemaphore, RLock
 from flask import Flask, abort, jsonify, render_template, request, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException
 
-from . import archives, audit, colab, finish, geometry, library, prepare, printing, recovery
+from . import archives, audit, colab, finish, geometry, hull, library, prepare, printing, recovery
 from .workflow import BLENDER, ID_RE, ROOT, RUNS, Job, Options, installed, read_job
 
 
@@ -121,6 +121,7 @@ def create_app(runs: Path = RUNS):
                 "resume_from",
                 "can_retrieve",
                 "retrieval",
+                "hull",
                 "choice",
                 "mask",
                 "progress",
@@ -293,6 +294,8 @@ def create_app(runs: Path = RUNS):
             source, title = None, ""
             mesh = request.files.get("mesh")
             opts = form_options()
+            if opts.mode == "hull":
+                abort(400, "请从三视图入口选择正面、右侧和俯视图。")
             if "candidate" in f:
                 abort(400, "请从候选记录中选择一张图片开始建模。")
             if mesh or opts.mode == "mesh":
@@ -375,6 +378,60 @@ def create_app(runs: Path = RUNS):
                 return jsonify(geometry.analyze(geometry.read_glb(path), preview=True))
         except ValueError as exc:
             abort(400, str(exc))
+
+    @app.get("/api/views/example/<view>")
+    def example_view(view):
+        if view not in hull.NAMES:
+            abort(404, "未知的三视图方向。")
+        image = BytesIO()
+        hull.example(view).save(image, format="PNG")
+        image.seek(0)
+        return send_file(image, mimetype="image/png")
+
+    def view_inputs():
+        request.max_content_length = 19 * 1024**2
+        if (
+            request.args
+            or set(request.files) != set(hull.NAMES)
+            or any(len(request.files.getlist(name)) != 1 for name in hull.NAMES)
+            or set(request.form) - {"resolution", "name", "parent"}
+            or any(len(request.form.getlist(k)) > 1 for k in request.form)
+        ):
+            abort(400, "请提供正面、右侧、俯视三张抠图和三视图参数。")
+        try:
+            resolution = int(request.form.get("resolution", "128"))
+        except ValueError:
+            abort(400, "请选择三视图分辨率。")
+        return {name: request.files[name].stream for name in hull.NAMES}, resolution
+
+    @app.post("/api/views/check")
+    def check_views():
+        files, resolution = view_inputs()
+        try:
+            with analyze_lock:
+                _, report = hull.prepare(files, resolution, preview=True)
+            return jsonify(report)
+        except ValueError as exc:
+            abort(400, str(exc))
+
+    @app.post("/api/views")
+    def create_views():
+        def from_views():
+            files, resolution = view_inputs()
+            title = request.form.get("name", "").strip() or "三视图模型"
+            if len(title) > 80 or not title.isprintable():
+                abort(400, "请使用 80 字以内的单行名称。")
+            parent = request.form.get("parent", "")
+            if parent:
+                old = get_job(parent)
+                if old["options"]["mode"] != "hull" or old["status"] in {"queued", "running"}:
+                    abort(400, "请从已结束的三视图任务开始。")
+            with analyze_lock:
+                return Job(
+                    Options(mode="hull", resolution=resolution), files, title, parent, root=runs
+                )
+
+        return enqueue(from_views)
 
     @app.post("/api/reference/cutout")
     def outline_reference():

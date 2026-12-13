@@ -15,12 +15,14 @@ from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 
-from . import candidates, library
+from . import candidates, hull, library
 from .workflow import FINISH_MEDIA, ID_RE, MEDIA, STAGES, read_job
 
 FORMAT = "forma-history-v1"
 MANIFEST = "forma-backup.json"
-ARTIFACTS = frozenset(MEDIA + FINISH_MEDIA) | {f"candidate-{i}.png" for i in range(2, 5)}
+ARTIFACTS = frozenset(MEDIA + FINISH_MEDIA + hull.FILES) | {
+    f"candidate-{i}.png" for i in range(2, 5)
+}
 EXTRAS = {"job.json", "mask.png", library.ANNOTATION, "stats.json"}
 CHUNK = 1024**2
 # Browser downloads are buffered in memory. Use the CLI for large libraries.
@@ -69,7 +71,7 @@ def _validate(job, key):
         or (parent and not ID_RE.fullmatch(parent))
         or status not in ("done", "failed", "cancelled", "review")
         or not isinstance(job.get("options"), dict)
-        or job["options"].get("mode") not in ("image", "mesh", "tripo", "quick", "finish")
+        or job["options"].get("mode") not in ("image", "mesh", "tripo", "quick", "finish", "hull")
         or type(job.get("created")) not in (float, int)
         or not isinstance(job.get("title"), str)
         or not isinstance(names, list)
@@ -77,6 +79,25 @@ def _validate(job, key):
         or len(set(names)) != len(names)
     ):
         raise ValueError(f"任务记录或文件列表异常，{key}。")
+    if job["options"]["mode"] == "hull":
+        info = job.get("hull")
+        if (
+            not set(hull.FILES).issubset(names)
+            or not isinstance(info, dict)
+            or not isinstance(info.get("grid"), list)
+            or len(info["grid"]) != 3
+            or any(type(v) is not int or not 6 <= v <= 192 for v in info["grid"])
+            or max(info["grid"]) not in hull.RESOLUTIONS
+            or max(info["grid"]) != job["options"].get("resolution")
+            or not isinstance(info.get("coverage"), list)
+            or len(info["coverage"]) != 3
+            or any(type(v) not in (int, float) or not 0.82 <= v <= 1 for v in info["coverage"])
+            or type(info.get("correction")) not in (int, float)
+            or not 0 <= info["correction"] <= 0.08
+        ):
+            raise ValueError("三视图记录或输入不完整。")
+    elif "hull" in job or set(names).intersection(hull.FILES[1:]):
+        raise ValueError("记录包含不匹配的三视图。")
     count = job["options"].get("candidates", 1)
     if type(count) is not int or not 1 <= count <= 4:
         raise ValueError("候选图数量无效。")

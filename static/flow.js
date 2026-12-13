@@ -18,6 +18,8 @@ const pictogram = (name) => {
   return icon;
 };
 const titles = {
+  views: '三视图',
+  hull: '轮廓重建',
   generate: '生成参考图',
   source: '导入参考图',
   cutout: '提取主体',
@@ -29,6 +31,8 @@ const titles = {
   print: '打印文件',
 };
 const icons = {
+  views: 'axis-3d',
+  hull: 'cuboid',
   generate: 'image',
   source: 'image-up',
   cutout: 'scan-line',
@@ -40,6 +44,8 @@ const icons = {
   print: 'printer',
 };
 const output = {
+  views: 'source.png',
+  hull: 'raw.ply',
   generate: 'source.png',
   source: 'source.png',
   cutout: 'cutout.png',
@@ -51,6 +57,8 @@ const output = {
   print: 'model.3mf',
 };
 const descriptions = {
+  views: '正面、右侧和俯视抠图。相容面积表示该视图中能被另两面支持的前景比例。',
+  hull: '用三面轮廓的共同体积生成网格，按表面朝向混合颜色。不可见的凹陷和背面配色可能与实物不同。',
   inspect: '复核修整前的网格，检查保留部件、拓扑和输入文件。',
   audit: '使用已导出模型的真实尺寸检测相交面和疑似薄处。可在「修整与打印」中重新检查并定位。',
   print:
@@ -97,7 +105,8 @@ function retrievalName(j, s) {
   if (j.retrieval?.kind === 'image' && s === 'generate') return '取回参考图';
   if (j.retrieval?.kind === 'mesh' && s === 'reconstruct') return '取回网格';
 }
-const stageName = (j, s) => retrievalName(j, s) || (s === 'source' && reused(j, s) ? '参考图' : titles[s]);
+const stageName = (j, s) =>
+  retrievalName(j, s) || (s === 'source' && reused(j, s) ? '参考图' : titles[s]);
 function nodeState(j, s) {
   if (reused(j, s)) return 'reused';
   if (done(j, s)) return 'done';
@@ -110,8 +119,7 @@ function timing(j, s) {
   const state = nodeState(j, s);
   if (state === 'reused') return j.resume_from ? '复用' : '已导入';
   if (state === 'done') return j.seconds?.[s] != null ? duration(j.seconds[s]) : '已完成';
-  if (state === 'running')
-    return j.stage_started ? elapsed(j.stage_started) + ' s · 处理中' : '处理中';
+  if (state === 'running') return j.stage_started ? elapsed(j.stage_started) + ' s · 处理中' : '处理中';
   return {
     failed: '失败',
     queued: '排队中',
@@ -144,6 +152,7 @@ function warning(selector, message = '') {
   elem.hidden = !message;
 }
 export function createFlow({
+  hull,
   picked,
   request,
   select,
@@ -179,8 +188,8 @@ export function createFlow({
       image.alt = '';
       image.src = fileURL(j, f);
       target.append(image);
-      target.classList.toggle('checkedBg', s === 'cutout');
-    } else if (s === 'reconstruct' || s === 'mesh') {
+      target.classList.toggle('checkedBg', s === 'cutout' || s === 'views');
+    } else if (s === 'reconstruct' || s === 'mesh' || s === 'hull') {
       const image = create('img', 'wireCube');
       image.src = '/static/cube.svg';
       image.alt = '';
@@ -221,6 +230,8 @@ export function createFlow({
         showImage(j, s, art);
         const text = create('span', 'nodeText');
         const short = {
+          views: '三视图',
+          hull: '重建',
           source: '参考图',
           generate: '参考图',
           cutout: '抠图',
@@ -281,7 +292,9 @@ export function createFlow({
   }
   function isActive(s) {
     return (
-      output[s] === active || (s === 'blender' && ['preview.png', 'basecolor.png'].includes(active))
+      output[s] === active ||
+      (s === 'views' && ['right.png', 'top.png'].includes(active)) ||
+      (s === 'blender' && ['preview.png', 'basecolor.png'].includes(active))
     );
   }
   function highlight(name) {
@@ -302,7 +315,8 @@ export function createFlow({
       return j.ahead ? '前面还有 ' + j.ahead + ' 个任务' : '已进入队列，等待启动';
     if (j.status === 'cancelled') return j.notice || '本次任务已取消。';
     if (j.status === 'review') return '检查抠图后继续建模';
-    if (j.status === 'failed') return (retrievalName(j, j.stage) || labels[j.stage] || '任务') + '失败 · ' + j.error;
+    if (j.status === 'failed')
+      return (retrievalName(j, j.stage) || labels[j.stage] || '任务') + '失败 · ' + j.error;
     if (j.status === 'running')
       return (
         j.activity?.label ||
@@ -347,8 +361,13 @@ export function createFlow({
       : '取消本次任务，保留已完成的文件';
     $('#reviewEdit').hidden = state !== 'review' || !j.mask_ready;
     $('#takeNext').hidden = !['failed', 'cancelled', 'review'].includes(state);
-    $('#takeNext span').textContent =
-      j.can_retrieve ? '取回结果' : state === 'review' ? '继续建模' : j.files.length ? '从此继续' : '调整重试';
+    $('#takeNext span').textContent = j.can_retrieve
+      ? '取回结果'
+      : state === 'review'
+        ? '继续建模'
+        : j.files.length
+          ? '从此继续'
+          : '调整重试';
     $('#viewLog').hidden = state !== 'failed';
     if (state === 'failed') $('#viewLog').href = fileURL(j, 'run.log');
     const empty = !j.files.some((f) =>
@@ -356,7 +375,8 @@ export function createFlow({
     );
     $('#stageWait').hidden = !empty || !valid(j);
     $('#stageWait').classList.toggle('processing', isActiveJob);
-    $('#waitTitle').textContent = state === 'running' ? retrievalName(j, j.stage) || labels[j.stage] || '启动工作流' : states[state];
+    $('#waitTitle').textContent =
+      state === 'running' ? retrievalName(j, j.stage) || labels[j.stage] || '启动工作流' : states[state];
     if (dialog.open) showDetail(false);
   }
   function draft(kind, mode, review) {
@@ -380,6 +400,7 @@ export function createFlow({
   }
   function chooseStage(j) {
     if (j.can_retrieve) return j.stage;
+    if (j.hull && ['failed', 'cancelled'].includes(j.status)) return j.stage || 'views';
     if (j.status === 'review') return 'cutout';
     if (j.finish && j.status !== 'done') return j.stage || j.stages[0];
     if (['failed', 'cancelled'].includes(j.status)) {
@@ -551,6 +572,18 @@ export function createFlow({
         );
       return;
     }
+    if (j.hull) {
+      action(
+        'adjustHull',
+        '套用三视图',
+        () => {
+          dialog.close();
+          hull.open(j);
+        },
+        !has(j, 'raw.ply'),
+      );
+      if (['views', 'hull'].includes(s)) foot.textContent = '可旋转或替换任一面的抠图，再生成独立版本。';
+    }
     if (s === 'cutout' && show) {
       $('#branchSettings').hidden = false;
       if (j.mask_ready) action('editFromFlow', '编辑蒙版', edit);
@@ -568,7 +601,7 @@ export function createFlow({
         localMask,
         !retrieve,
       );
-    } else if (['mesh', 'blender', 'reconstruct'].includes(s)) {
+    } else if (['mesh', 'blender', 'reconstruct', 'hull'].includes(s)) {
       if (s === 'blender' && has(j, 'model.glb'))
         action('finishFromFlow', '修整与打印', () => {
           dialog.close();
@@ -643,10 +676,7 @@ export function createFlow({
       const measured = r?.dimensions_mm.map((v) => v.toFixed(2)).join(' × ');
       const common = [
         ['实测尺寸', measured ? measured + ' mm' : '待测量'],
-        [
-          '平面底部',
-          r?.base ? r.base.area_mm2.toFixed(2) + ' mm² · ' + r.base.patches + ' 块' : null,
-        ],
+        ['平面底部', r?.base ? r.base.area_mm2.toFixed(2) + ' mm² · ' + r.base.patches + ' 块' : null],
         ['三角面', fmt(r?.triangles)],
       ];
       if (s === 'audit')
@@ -655,11 +685,7 @@ export function createFlow({
           ['疑似相交', r?.audit ? r.audit.intersection_pairs + ' 对' : '待检查'],
           [
             '疑似薄处',
-            r?.audit
-              ? r.audit.sampled_faces
-                ? fmt(r.audit.thin_faces) + ' 面'
-                : '未采样'
-              : '待检查',
+            r?.audit ? (r.audit.sampled_faces ? fmt(r.audit.thin_faces) + ' 面' : '未采样') : '待检查',
           ],
           ['最小命中距离', r?.audit?.min_sample_mm != null ? r.audit.min_sample_mm + ' mm' : null],
           ['采样面数', fmt(r?.audit?.sampled_faces)],
@@ -680,6 +706,17 @@ export function createFlow({
         ['UV 岛', r?.bake ? fmt(r.bake.islands) : null],
       ];
     }
+    if (s === 'views' && j.hull)
+      return ['正面相容', '右侧相容', '俯视相容'].map((name, i) => [
+        name,
+        (100 * j.hull.coverage[i]).toFixed(1) + '%',
+      ]);
+    if (s === 'hull' && j.hull)
+      return [
+        ['采样网格', j.hull.grid.join(' × ')],
+        ['顶点', mesh.vertices && fmt(mesh.vertices)],
+        ['三角面', mesh.faces && fmt(mesh.faces)],
+      ];
     if (s === 'generate')
       return [
         ['生图设备', sourceName(j)],
@@ -738,9 +775,10 @@ export function createFlow({
     $('#detailTime').textContent = timing(j, s);
     let description = descriptions[s];
     if (retrievalName(j, s))
-      description = s === 'generate'
-        ? '此版本来自已提交的 Colab 生图任务。取回后可以从抠图继续建模。'
-        : '此网格取自原 Colab 任务，已核对任务输入和文件摘要。';
+      description =
+        s === 'generate'
+          ? '此版本来自已提交的 Colab 生图任务。取回后可以从抠图继续建模。'
+          : '此网格取自原 Colab 任务，已核对任务输入和文件摘要。';
     if (s === 'generate' && j.candidates)
       description = '每张图使用独立种子，选中一张后可检查抠图或继续建模。';
     if (s === 'blender' && j.options.mode === 'quick')
@@ -772,30 +810,32 @@ export function createFlow({
     };
     facts($('#detailFacts'), stageFacts(j, s));
     const files =
-      s === 'generate' && j.candidates
-        ? j.candidates.map((c) => c.file)
-        : s === 'print'
-          ? ['model.3mf', 'model.stl', 'mesh-report.json']
-          : s === 'inspect'
-            ? ['original.glb', 'recipe.json']
-            : s === 'blender'
-              ? [
-                  'model.blend',
-                  'model.glb',
-                  'textured.glb',
-                  'basecolor.png',
-                  'preview.png',
-                  'mesh-report.json',
-                ]
-              : s === 'cutout'
-                ? ['cutout.png', 'mask.png']
-                : [output[s]];
+      s === 'views'
+        ? ['source.png', 'right.png', 'top.png']
+        : s === 'generate' && j.candidates
+          ? j.candidates.map((c) => c.file)
+          : s === 'print'
+            ? ['model.3mf', 'model.stl', 'mesh-report.json']
+            : s === 'inspect'
+              ? ['original.glb', 'recipe.json']
+              : s === 'blender'
+                ? [
+                    'model.blend',
+                    'model.glb',
+                    'textured.glb',
+                    'basecolor.png',
+                    'preview.png',
+                    'mesh-report.json',
+                  ]
+                : s === 'cutout'
+                  ? ['cutout.png', 'mask.png']
+                  : [output[s]];
     $('#detailFiles').replaceChildren(
       ...files
         .filter((f) => has(j, f) || (f === 'mask.png' && j.mask_ready))
         .map((f) => {
           const link = makeLink(j, f);
-          link.textContent = f;
+          if (s !== 'views') link.textContent = f;
           link.prepend(pictogram('download'));
           return link;
         }),

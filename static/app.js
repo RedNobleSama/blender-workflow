@@ -1,13 +1,16 @@
 import { createViewer } from './viewer.min.js?v=13';
-import { createSheet } from './sheet.js?v=13';
-import { createFlow } from './flow.js?v=12';
-import { createCandidates } from './candidates.js?v=8';
+import { createSheet } from './sheet.js?v=14';
+import { createHull } from './hull.js?v=14';
+import { createFlow } from './flow.js?v=14';
+import { createCandidates } from './candidates.js?v=14';
 import { createFinish } from './finish.js?v=13';
-import { createLibrary, versionTitle } from './library.js?v=13';
+import { createLibrary, versionTitle } from './library.js?v=14';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
 const token = $('meta[name="studio-token"]').content;
 const labels = {
+  views: '三视图输入',
+  hull: '轮廓重建',
   source: '准备参考图',
   generate: 'Stable Diffusion 生图',
   cutout: '提取主体',
@@ -18,6 +21,8 @@ const labels = {
   print: '打印文件',
 };
 const names = {
+  'right.png': '右侧抠图',
+  'top.png': '俯视抠图',
   'source.png': '原始参考图',
   'candidate-2.png': '候选图 2',
   'candidate-3.png': '候选图 3',
@@ -41,6 +46,7 @@ const names = {
   'run.log': '任务日志',
 };
 const modeNames = {
+  hull: '三视图建模',
   tripo: '三维重建',
   quick: '快速轮廓',
   image: '参考图',
@@ -60,6 +66,7 @@ let current = null,
   mode = 'tripo',
   parent = '',
   parentChoice = null,
+  viewInput = null,
   upload,
   uploadURL;
 let viewer,
@@ -68,6 +75,8 @@ let viewer,
   compare = false,
   splitting = false,
   hasBambu = false,
+  viewsReady = false,
+  viewsOnly = false,
   showTexture = true,
   busyBeforeReview = false,
   rawStats,
@@ -103,6 +112,7 @@ async function request(url, data) {
   if (!response.ok) throw new Error(result.error || '请求失败，请刷新后再试。');
   return result;
 }
+const hull = createHull({ request, select, fileURL, toast });
 const finish = createFinish({ request, select, fileURL, toast, makeLink });
 const gallery = createCandidates({
   request,
@@ -120,6 +130,7 @@ const gallery = createCandidates({
   },
 });
 const flow = createFlow({
+  hull,
   picked: () => gallery.picked(),
   finish,
   handoff: (job) => finish.handoff(job, hasBambu),
@@ -190,6 +201,9 @@ function updateCompute(reset = false) {
       : '生成模型';
   if (review)
     $('#generate span').textContent = kind === 'colab' ? 'Colab 生图并检查抠图' : '生成并检查抠图';
+  const editingViews = kind === 'upload' && !!viewInput;
+  $('.editor').classList.toggle('isHull', editingViews);
+  if (editingViews) $('#generate span').textContent = '调整三视图';
   if (!current) flow.draft(kind, mode, review);
 }
 $('#review').onchange = () => updateCompute(true);
@@ -280,6 +294,8 @@ function switchMode(value) {
 }
 function reference(file, job, choice = null) {
   parentChoice = choice;
+  viewInput = job?.hull ? job : null;
+  hull.describe(viewInput);
   if (uploadURL) URL.revokeObjectURL(uploadURL);
   upload = file;
   parent = job?.id || '';
@@ -292,7 +308,13 @@ function reference(file, job, choice = null) {
   $('#fileHint').textContent = choice
     ? '已选第 ' + choice.index + ' 张 · 种子 ' + choice.seed
     : file?.name || job?.title || '自动移除背景，也支持已抠图的透明 PNG。';
+  updateCompute();
 }
+$('#singleFromViews').onclick = () => {
+  reference(null);
+  switchMode(viewsOnly ? 'quick' : 'tripo');
+  $('#drop').focus();
+};
 function readUpload(file) {
   if (!file) return;
   if (!['image/webp', 'image/jpeg', 'image/png'].includes(file.type) || file.size >= 18 * 1024 ** 2) {
@@ -316,7 +338,7 @@ function fillForm(job) {
   $('#cfg').value = o.cfg ?? 7;
   remoteStatus('通过 H3 发送提示词和参数，图片自动回传。');
   $('#res').value = o.resolution || 128;
-  switchMode(o.mode === 'quick' ? 'quick' : 'tripo');
+  switchMode(o.mode === 'quick' || (viewsOnly && !o.mode) ? 'quick' : 'tripo');
   const asFile = job && !o.prompt && job.files.includes('source.png');
   const active = o.provider === 'colab' ? 'colab' : 'text';
   stepsByProvider = { text: 6, colab: 25 };
@@ -387,6 +409,7 @@ function textOptions() {
   return data;
 }
 async function submit(imageOnly = false) {
+  if (kind === 'upload' && viewInput) return hull.open(viewInput);
   let data = new FormData(),
     endpoint = '/api/jobs';
   if (kind !== 'upload') {
@@ -420,6 +443,7 @@ async function submit(imageOnly = false) {
 $('#generate').onclick = () => submit();
 $('#imageOnly').onclick = () => submit(true);
 $('#reuse').onclick = () => {
+  if (current?.options.mode === 'hull') return hull.open(current);
   const choice = gallery.picked();
   if (current?.candidates && !choice) return;
   reference(null, current, choice);
@@ -493,7 +517,12 @@ function makeLink(job, name) {
   const a = document.createElement('a');
   a.href = fileURL(job, name) + '?save=1';
   a.download = name;
-  const title = name === 'model.glb' && job.files.includes('textured.glb') ? '顶点色模型' : names[name];
+  const title =
+    job.hull && name === 'source.png'
+      ? '正面抠图'
+      : name === 'model.glb' && job.files.includes('textured.glb')
+        ? '顶点色模型'
+        : names[name];
   a.textContent = title + '   ·   .' + name.split('.').pop();
   return a;
 }
@@ -616,8 +645,15 @@ async function display(name, keepAngle = false) {
   syncCompare();
   const onRaw = name === 'raw.ply';
   $('#workspace').classList.toggle('showRaw', onRaw);
+  const showViews = !!job?.hull && ['source.png', 'right.png', 'top.png'].includes(name);
+  $('#hullSwitch').hidden = !showViews;
+  for (const button of $$('#hullSwitch button')) {
+    const selected = showViews && name === button.dataset.input;
+    button.classList.toggle('active', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  }
   $$('#tabs [data-file]').forEach((b) => {
-    const chosen = b.dataset.file === name;
+    const chosen = b.dataset.file === (showViews ? 'source.png' : name);
     b.classList.toggle('active', chosen);
     b.setAttribute('aria-pressed', String(chosen));
   });
@@ -629,7 +665,7 @@ async function display(name, keepAngle = false) {
   $('#placeholder').hidden = !!name || !!job;
   if (!name) return;
   if (!model) {
-    $('#still').classList.toggle('alpha', name === 'cutout.png');
+    $('#still').classList.toggle('alpha', name === 'cutout.png' || (job.hull && name !== 'preview.png'));
     $('#photo').src = fileURL(job, name);
     $('#photo').alt = names[name];
     return;
@@ -723,11 +759,11 @@ document.onfullscreenchange = () =>
     'href',
     '/static/icons.svg#' + (document.fullscreenElement ? 'minimize-2' : 'maximize-2'),
   );
-$$('#tabs [data-file]').forEach(
+$$('#tabs [data-file], #hullSwitch button').forEach(
   (b) =>
     (b.onclick = () => {
       pinned = true;
-      display(b.dataset.file);
+      display(b.dataset.file || b.dataset.input);
     }),
 );
 $('#finish').onclick = () => finish.open(current);
@@ -799,15 +835,18 @@ function render(job) {
   }
   if (job.options.prompt) info.push(sourceName(job));
   if (job.options.reconstruction === 'colab') info.push('Colab 重建');
+  if (job.hull) info.push(job.hull.grid.join(' × ') + ' 格');
   if (['tripo', 'mesh'].includes(job.options.mode) && job.options.resolution)
     info.push(job.options.resolution + '³');
   if (job.stats && (!job.options.prompt || noWebGL))
     info.push(job.stats.triangles.toLocaleString() + ' 三角面');
-  if (job.options.prompt && !job.choice) info.push((job.candidates ? '起始种子 ' : '种子 ') + job.options.seed);
+  if (job.options.prompt && !job.choice)
+    info.push((job.candidates ? '起始种子 ' : '种子 ') + job.options.seed);
   if (job.elapsed) info.push(job.elapsed.toFixed(1) + ' 秒');
   $('#stats').textContent = info.join('   ·   ');
   $('#stats').title = [info.join(' · '), job.sd_prompt].filter(Boolean).join('\n');
   const isFinish = job.options.mode === 'finish';
+  $('#tabs [data-file="source.png"] span').textContent = job.hull ? '三视图' : '参考图';
   for (const b of $$('#tabs [data-file]')) {
     const file = b.dataset.file;
     b.hidden =
@@ -815,7 +854,8 @@ function render(job) {
         ? !job.files.includes(file)
         : file === 'original.glb'
           ? !isFinish
-          : isFinish && ['source.png', 'cutout.png'].includes(file);
+          : (isFinish && ['source.png', 'cutout.png'].includes(file)) ||
+            (!!job.hull && file === 'cutout.png');
     b.disabled = !job.files.includes(file) || (noWebGL && file.endsWith('.glb'));
   }
   $('#compareVersion').hidden = !hasModel || !job.files.includes('original.glb');
@@ -825,6 +865,8 @@ function render(job) {
   $('.actions').hidden = busy(job);
   $('#open').hidden = !hasModel;
   $('#reuse').hidden = !hasSource || job.status === 'review';
+  $('#reuse span').textContent = job.hull ? '套用三视图' : '用此图建模';
+  $('#reuse').title = job.hull ? '重新核对三视图并生成新版本' : '用这张参考图重新建模';
   const files = [
     'model.blend',
     'model.glb',
@@ -836,6 +878,8 @@ function render(job) {
     'recipe.json',
     'original.glb',
     'source.png',
+    'right.png',
+    'top.png',
     'candidate-2.png',
     'candidate-3.png',
     'candidate-4.png',
@@ -902,8 +946,10 @@ async function historyList(full = false) {
   const { jobs, installed, bambu } = await request('/api/jobs' + (full ? '?scope=history' : ''));
   hasBambu = !!bambu;
   const complete = Object.values(installed).every(Boolean);
-  $('#health span').textContent = complete ? '本地就绪' : '环境不完整';
-  $('#health').classList.toggle('warn', !complete);
+  viewsReady = installed['三视图'] && installed.Blender && installed['IS-Net'];
+  viewsOnly = viewsReady && !installed.TripoSR && !installed['Stable Diffusion'];
+  $('#health span').textContent = complete ? '本地就绪' : viewsReady ? '三视图就绪' : '环境不完整';
+  $('#health').classList.toggle('warn', !complete && !viewsOnly);
   $('#deps').replaceChildren();
   for (const [label, ok] of Object.entries(installed)) {
     const row = document.createElement('div'),
@@ -939,6 +985,7 @@ const library = createLibrary({
   current: () => current,
   refreshTitle: renderTitle,
   apply: (job) => {
+    if (job?.options.mode === 'hull') return hull.open(job);
     fillForm(job);
     if (innerWidth <= 800) scrollToSection('aside');
     if (kind !== 'upload') $('#prompt').focus();
@@ -977,12 +1024,23 @@ async function start() {
       toast('未能读取较早的生成参数，仍可查看当前模型。');
     }
   }
+  const viewRequested = new URLSearchParams(location.search).get('views') === '1';
   const colabRequested = new URLSearchParams(location.search).get('provider') === 'colab';
   if (chosen) select(chosen);
   else {
     flow.draft(kind, mode, false);
     display('');
     $$('#tabs button').forEach((b) => (b.disabled = true));
+  }
+  if (viewRequested || (viewsOnly && !chosen && !colabRequested)) {
+    const url = new URL(location.href);
+    url.searchParams.delete('views');
+    history.replaceState(null, '', url);
+    reference(null);
+    if (viewsOnly) switchMode('quick');
+    switchInput('upload');
+    hull.open();
+    return;
   }
   if (colabRequested) switchInput('colab');
   if (colabRequested && new URLSearchParams(location.search).get('notebook') === '3d')

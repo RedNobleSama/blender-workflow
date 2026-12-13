@@ -122,6 +122,8 @@ export function createLibrary({
           return !!j.finish;
         case 'texture':
           return j.files.includes('basecolor.png');
+        case 'hull':
+          return j.options.mode === 'hull';
         case 'mesh':
           return j.files.includes('model.glb');
         case 'print':
@@ -146,6 +148,7 @@ export function createLibrary({
       ]
         .filter(Boolean)
         .join(' · ');
+    if (o.mode === 'hull') return '三视图建模 · 采样上限 ' + o.resolution + ' 格';
     if (o.candidates > 1)
       return (
         '候选图 ' +

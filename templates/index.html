@@ -14,7 +14,8 @@
 <link rel="stylesheet" href="/static/candidates.css?v=8">
 <link rel="stylesheet" href="/static/sheet.css?v=9">
 <link rel="stylesheet" href="/static/outline.css?v=13">
-<script type="module" src="/static/app.js?v=13"></script>
+<link rel="stylesheet" href="/static/hull.css?v=14">
+<script type="module" src="/static/app.js?v=14"></script>
 </head>
 <body>
 <header>
@@ -65,6 +66,25 @@
           <img id="thumb" alt="选中的图片" hidden>
         </label>
         <p class="hint" id="fileHint">自动移除背景，也支持已抠图的透明 PNG。</p>
+        <button class="border" id="openHull" aria-haspopup="dialog">{{ icon('axis-3d') }}三视图建模 <span>正面 · 右侧 · 俯视</span>{{ icon('chevron-right') }}</button>
+        <div id="hullSummary" hidden>
+          <div class="heading">
+            <h2>三视图输入</h2>
+            <button id="freshViews" class="plain">{{ icon('image-plus') }}新建一组</button>
+          </div>
+          <div id="hullThumbnails">
+            {% for axis, label in [('−Y','正面'),('+X','右侧'),('+Z','俯视')] %}
+              <button aria-label="调整{{ label }}输入" aria-haspopup="dialog">
+                <img alt=""><span>{{ label }} <i>{{ axis }}</i></span><small></small>{{ icon("chevron-right") }}
+              </button>
+            {% endfor %}
+          </div>
+          <div class="hullNotes">
+            <b>{{ icon('cuboid') }}轮廓重建</b><span id="hullSampling"></span>
+            <p>在本机保留三面都支持的体积。更换图片或调整方向后可另存版本。</p>
+          </div>
+          <button class="border" id="singleFromViews">{{ icon("image") }}改用单张图片</button>
+        </div>
       </section>
       <div class="separator"></div>
       <div class="heading modeHeader">
@@ -131,6 +151,11 @@
         <figure id="pairedSource" hidden><img id="sourcePhoto" alt="原始参考图"><figcaption>原始参考图</figcaption></figure>
         <figure id="shownImage"><img id="photo" alt="生成结果"><figcaption hidden>抠图结果</figcaption></figure>
       </div>
+      <div id="hullSwitch" class="tabs" hidden role="group" aria-label="输入三视图">
+        <button data-input="source.png">正面</button>
+        <button data-input="right.png">右侧</button>
+        <button data-input="top.png">俯视</button>
+      </div>
       <div id="placeholder" hidden>
         <div class="hologram" aria-hidden="true"><img src="/static/cube.svg" alt=""></div>
         <b>从一个物体开始</b><p>输入描述或上传参考图，预览你的第一个模型。</p>
@@ -146,7 +171,7 @@
         <div class="tabs" id="tabs" role="group" aria-label="预览内容">
           <button data-file="original.glb" hidden>{{ icon('layers-2') }}原版</button>
           <button data-file="model.glb">{{ icon('box') }}3D 模型</button>
-          <button data-file="source.png">{{ icon("image") }}参考图</button>
+          <button data-file="source.png">{{ icon("image") }}<span>参考图</span></button>
           <button data-file="cutout.png">{{ icon("scan") }}抠图</button>
           <button id="compareVersion" aria-pressed="false" hidden>{{ icon("columns-2") }}对比</button>
           <button data-file="basecolor.png" hidden>{{ icon("palette") }}基础色</button>
@@ -231,6 +256,7 @@
 {% include "candidates.html" %}
 {% include "sheet.html" %}
 {% include "outline.html" %}
+{% include "hull.html" %}
 <dialog id="flowDialog" aria-labelledby="flowTitle">
   <div class="heading">
     <h2 id="flowTitle">工作流详情</h2>
@@ -315,7 +341,7 @@
   <div class="heading"><h2 id="libraryHeading">生成记录</h2><span id="queueSummary"></span><button class="plain close" aria-label="关闭">{{ icon("x") }}</button></div>
   <div id="historyFilters">
     <label>{{ icon('search') }}<input type="search" id="historySearch" aria-label="搜索生成记录" placeholder="搜索名称、提示词、备注或编号"></label>
-    <select id="historyMode" aria-label="筛选记录"><option value="all">全部记录</option><option value="favorite">我的收藏</option><option value="open">未完成</option><option value="retrieve">有云端回执</option><option value="candidates">多张选图</option><option value="mesh">已有模型</option><option value="finish">修整版本</option><option value="texture">已有贴图</option><option value="print">打印文件</option><option value="family">同一来源</option></select>
+    <select id="historyMode" aria-label="筛选记录"><option value="all">全部记录</option><option value="favorite">我的收藏</option><option value="open">未完成</option><option value="retrieve">有云端回执</option><option value="candidates">多张选图</option><option value="hull">三视图</option><option value="mesh">已有模型</option><option value="finish">修整版本</option><option value="texture">已有贴图</option><option value="print">打印文件</option><option value="family">同一来源</option></select>
   </div>
   <div id="historyInfo">
     <span id="fileUsage" aria-live="polite"></span>

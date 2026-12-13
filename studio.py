@@ -4,7 +4,7 @@ import sys
 from argparse import ArgumentParser
 from pathlib import Path
 
-from pipeline import archives, colab, finish, geometry, printing, workflow
+from pipeline import archives, colab, finish, geometry, hull, printing, workflow
 from pipeline.workflow import Job, Options, installed
 
 
@@ -13,10 +13,18 @@ def main():
     commands = parser.add_subparsers(dest="command")
     serve = commands.add_parser("serve", help="启动造物工坊（默认）")
     serve.add_argument("--port", default=8765, type=int)
-    commands.add_parser("doctor", help="检查运行环境和模型文件")
+    doctor = commands.add_parser("doctor", help="检查运行环境和模型文件")
+    doctor.add_argument("--views", action="store_true", help="仅检查三视图建模环境")
     commands.add_parser("colab-check", help="检测 H3 保存的算力连接及模型，不提交任务")
     retrieve = commands.add_parser("retrieve", help="取回已确认的 Colab 任务结果，不重新提交")
     retrieve.add_argument("job_id")
+    views = commands.add_parser("views", help="从正面、右侧和俯视图在本机重建外形")
+    views.add_argument("front", type=Path)
+    views.add_argument("right", type=Path)
+    views.add_argument("top", type=Path)
+    views.add_argument("--resolution", type=int, choices=hull.RESOLUTIONS, default=128)
+    views.add_argument("--check", action="store_true", help="只检查三个方向的兼容性，不保存任务")
+    views.add_argument("--name", default="三视图模型")
     inspect = commands.add_parser("inspect", help="检查已生成 GLB 的尺寸和分离部件")
     inspect.add_argument("job_id")
     inspect.add_argument("--mm", type=float, help="按最长边预估薄处筛查尺寸，单位毫米")
@@ -97,7 +105,7 @@ def main():
     restore = commands.add_parser("restore", help="将自己的可信备份恢复到新目录")
     restore.add_argument("archive", type=Path)
     restore.add_argument("--to", type=Path, required=True, help="新的记录库目录，不合并原库")
-    for command in (serve, save, run, inspect, refine, retrieve):
+    for command in (serve, save, run, inspect, refine, retrieve, views):
         command.add_argument("--library", type=Path, help="使用指定的本地记录库，默认 runs/")
     args = parser.parse_args()
     selected = getattr(args, "library", None)
@@ -124,6 +132,8 @@ def main():
         return 0
     if args.command == "doctor":
         status = installed()
+        if args.views:
+            status = {key: status[key] for key in ("Blender", "IS-Net", "三视图")}
         for key, ok in status.items():
             print("✓" if ok else "缺少", key)
         print("✓" if printing.studio_path() else "未检测到", "Bambu Studio（可选）")
@@ -139,6 +149,27 @@ def main():
             print("✓" if engines[key] else "未就绪", label)
         print("✓" if result["tripo"] else "未就绪", "TripoSR")
         return int(not any(engines.values()) and not result["tripo"])
+    if args.command == "views":
+        try:
+            images = hull.cutouts((args.front, args.right, args.top))
+            _, report = hull.prepare(images, args.resolution)
+            print("采样网格", " × ".join(map(str, report["grid"])))
+            for label, coverage in zip(hull.LABELS, report["coverage"], strict=True):
+                print(f"{label}轮廓相容面积 {coverage:.1%}")
+            if not args.check:
+                job = Job(
+                    Options(mode="hull", resolution=args.resolution),
+                    images,
+                    args.name.strip()[:80] or "三视图模型",
+                    root=runs,
+                )
+                print(job.folder, flush=True)
+                job.execute()
+                print(f"已完成三视图重建，文件保存在 {job.folder}")
+        except (ValueError, RuntimeError, OSError) as exc:
+            print(f"三视图处理失败，{exc}", file=sys.stderr)
+            return 1
+        return 0
     if args.command == "retrieve":
         folder = runs / args.job_id
         if (

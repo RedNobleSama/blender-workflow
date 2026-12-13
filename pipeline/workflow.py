@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import audit, candidates, colab, finish, printing, progress, recovery, texture, worker
+from . import audit, candidates, colab, finish, hull, printing, progress, recovery, texture, worker
 from .checkpoints import restore
 from .mesh_input import import_mesh
 from .prepare import EXCLUDE, ROOT, SEGMENTER, STYLE, TRANSLATOR, cutout, english, save_input
@@ -27,6 +27,8 @@ TRIPO = ROOT / ".runtime/venv-3d/bin/python"
 BLENDER = ROOT / ".runtime/blender/blender"
 THREADS = str(min(8, os.cpu_count() or 1))
 STAGES = {
+    "views": "三视图输入",
+    "hull": "三视图轮廓重建",
     "inspect": "网格体检",
     "audit": "复核成品网格",
     "print": "生成打印文件",
@@ -49,8 +51,16 @@ MEDIA = ("source.png", "cutout.png", "raw.ply", "model.blend", "model.glb", "pre
 
 
 def installed():
+    packages = TRIPO.parents[1] / "lib/python3.12/site-packages"
     groups = {
         "Blender": [BLENDER],
+        "三视图": [
+            TRIPO,
+            *(
+                packages / p / "__init__.py"
+                for p in ("skimage", "scipy", "trimesh", "numpy", "PIL")
+            ),
+        ],
         "IS-Net": [SEGMENTER],
         "TripoSR": [
             TRIPO,
@@ -137,6 +147,15 @@ class Options:
             raise ValueError("请选择本地或 Colab 重建。")
         if self.mode != "tripo" and self.reconstruction != "local":
             raise ValueError("只有 TripoSR 模式支持 Colab 重建。")
+        if self.mode == "hull":
+            if (
+                not has_input
+                or self != Options(mode="hull", resolution=self.resolution)
+                or type(self.resolution) is not int
+                or self.resolution not in hull.RESOLUTIONS
+            ):
+                raise ValueError("三视图仅支持本地建模，请提供三张已抠图的参考图和有效分辨率。")
+            return
         if self.mode == "mesh":
             if not has_input or self.prompt or self.negative:
                 raise ValueError("请单独上传带顶点色的 PLY 或 Forma ZIP。")
@@ -283,9 +302,16 @@ class Job:
                     self.receipt = {**receipt, "file": "source.png"}
                 info.update(retrieval=origin, resume_from="retrieve")
                 recovery.save(self.folder, self.receipt)
+            elif opts.mode == "hull":
+                if previous is not None:
+                    raise ValueError("三视图需要重新核对三个方向的输入。")
+                _, report = hull.prepare(source, opts.resolution, folder=self.folder)
+                info.update(hull=report, stages=["hull", "blender"], reused=["views"])
             elif previous is not None:
                 choice = candidates.selected(previous, resume_from, candidate)
                 info.update(restore(previous, self.folder, resume_from, opts.mode, mask, choice))
+                if opts.mode == "mesh" and previous["options"]["mode"] == "hull":
+                    self.restore_views(previous, info)
             elif opts.mode == "mesh":
                 with source.open("rb") if isinstance(source, Path) else nullcontext(source) as file:
                     mesh = import_mesh(file, self.folder)
@@ -392,7 +418,7 @@ class Job:
                 and resolution != original.get("resolution")
             ):
                 raise ValueError("重新导出不改变原有建模方式或分辨率。")
-            mode = original["mode"]
+            mode = "mesh" if original["mode"] == "hull" else original["mode"]
         if mode == "quick" and start == "blender" and resolution is not None:
             raise ValueError("快速轮廓不需要重建分辨率。")
         if not mode:
@@ -419,10 +445,33 @@ class Job:
             fill=previous.get("fill", 85) if fill is None else fill,
         )
 
+    def restore_views(self, previous, info):
+        # A Blender-only replay can still use its published PLY if the optional
+        # reference images were deleted or damaged after the original export.
+        source = self.folder.parent / previous["id"]
+        images = {}
+        for name, filename in zip(hull.NAMES, hull.FILES, strict=True):
+            path = source / filename
+            if filename not in previous["files"] or path.is_symlink() or not path.is_file():
+                return
+            images[name] = path
+        try:
+            _, report = hull.prepare(images, self.opts.resolution)
+        except (OSError, ValueError):
+            return
+        if report != previous.get("hull"):
+            return
+        for filename in hull.FILES[1:]:
+            shutil.copyfile(source / filename, self.folder / filename)
+        self.opts.mode = "hull"
+        info.update(hull=report, reused=["views", "hull"])
+
     def media(self):
         if self.opts.candidates > 1:
             return list(self.data["files"]) if hasattr(self, "data") else []
         media = MEDIA + FINISH_MEDIA if self.opts.mode == "finish" else MEDIA
+        if self.opts.mode == "hull":
+            media = media + hull.FILES[1:]
         return [f for f in media if (self.folder / f).is_file()]
 
     def persist(self, **kwargs):
@@ -568,6 +617,21 @@ class Job:
             else:
                 raise ValueError("原回执与当前步骤不一致，已停止取回。")
             return
+        if stage == "hull":
+            temp = self.folder / ".hull.ply"
+            if not TRIPO.is_file():
+                raise RuntimeError("缺少本机三维运行环境，请运行 bash scripts/setup.sh --views。")
+            try:
+                self.run_command(
+                    [TRIPO, "pipeline/carve.py", self.folder.resolve(), str(o.resolution)]
+                )
+                self.check()
+                with temp.open("rb") as f:
+                    mesh = import_mesh(f, self.folder)
+                self.persist(mesh={**mesh, "resolution": o.resolution})
+            finally:
+                temp.unlink(missing_ok=True)
+            return
         if stage == "inspect":
             self.persist(input_report=finish.preflight(self.folder, self.data["finish"]))
             return
@@ -656,7 +720,7 @@ class Job:
                 ]
             )
         elif stage == "blender":
-            source = raw if o.mode in ("tripo", "mesh") else cut
+            source = raw if o.mode in ("tripo", "mesh", "hull") else cut
             if o.mode == "finish":
                 source = self.folder / "original.glb"
             self.run_command(

@@ -150,7 +150,6 @@ export function createCandidates({
       if (key) {
         key = '';
         grid.replaceChildren();
-        $('#reuse span').textContent = '用此图建模';
       }
       return;
     }

@@ -67,6 +67,7 @@ export function createOutline({ toast, request, fileURL }) {
       count === 6 || !s.job.finish || !s.job.files.includes('original.glb');
     $('#useOriginal span').textContent = count ? '用修整前模型补齐空缺' : '对照修整前的六面';
     $('#useMatte').hidden = !s.job.files.includes('cutout.png');
+    $('#useViews').hidden = !s.job.hull || [0, 1, 4].every((i) => s.items[i].match);
     if (match) {
       $('#outlineScore strong').textContent = pct(match.fractions[0]);
       match.fractions.forEach((value, i) => {
@@ -198,6 +199,25 @@ export function createOutline({ toast, request, fileURL }) {
     perform('正在读取抠图…', async (s) => {
       const { blob } = await request(fileURL(s.job, 'cutout.png'));
       if (live(s)) await addImage(s, blob, '任务抠图');
+    });
+  $('#useViews').onclick = () =>
+    perform('正在读取三视图…', async (s) => {
+      const missing = [
+        [0, 'source.png'],
+        [1, 'right.png'],
+        [4, 'top.png'],
+      ].filter(([i]) => !s.items[i].match);
+      const first = s.index;
+      try {
+        for (const [index, name] of missing) {
+          const { blob } = await request(fileURL(s.job, name));
+          if (!live(s)) return;
+          s.index = index;
+          await addImage(s, blob, '建模输入');
+        }
+      } finally {
+        s.index = s.items[first].match ? first : (missing[0]?.[0] ?? 0);
+      }
     });
   $('#useOriginal').onclick = () => perform('正在读取修整前模型…', loadPrevious);
   $('#clearOutline').onclick = () => {

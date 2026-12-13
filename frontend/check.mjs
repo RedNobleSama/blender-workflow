@@ -1,9 +1,10 @@
-// Called by tests/test_browser.py with a loopback server, three models and a reference set and one cancelled job.
+// Offline loopback fixtures supplied by tests/test_browser.py.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 
-const [executablePath, origin, original, small, large, batch, interrupted] = process.argv.slice(2);
+const [executablePath, origin, original, small, large, batch, interrupted, views] =
+  process.argv.slice(2);
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 const browser = await chromium.launch({
   executablePath,
@@ -31,6 +32,7 @@ try {
       u.origin === origin &&
       (req.method() === 'GET' ||
         u.pathname === '/api/reference/cutout' ||
+        u.pathname === '/api/views/check' ||
         u.pathname === '/api/jobs/' + large + '/annotation' ||
         u.pathname === '/api/jobs/' + large + '/backup' ||
         u.pathname === '/api/jobs/' + large + '/base' ||
@@ -320,6 +322,86 @@ try {
   assert.equal(await get('#detailStage').innerText(), '取回参考图');
   await click('#parentJob');
   await visible('#flow[data-state="cancelled"]');
+  // Preview and corrections stay local. This block cannot create new jobs.
+  await page.goto(origin + '/?views=1#' + large);
+  await visible('#hullDialog');
+  assert.equal(new URL(page.url()).search, '');
+  assert(await get('#buildHull').isDisabled());
+  await click('#loadHullExample');
+  await visible('#buildHull:enabled');
+  assert.equal(await get('#hullGrid').innerText(), '128 × 90 × 102 格');
+  assert.equal(await get('.hullCardFoot strong').count(), 3);
+  await page.setViewportSize({ width: 320, height: 680 });
+  assert(await get('#hullDialog').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  const turnRight = async () => {
+    await click('#hullViews [data-view=right] [data-fix=rotate]');
+    await visible('#hullRes:enabled');
+  };
+  await turnRight();
+  assert(await get('#buildHull').isDisabled());
+  assert.match(await get('#hullMsg').innerText(), /右侧图旋转 90/);
+  await turnRight();
+  await visible('[data-view=top] .hullLoss');
+  assert.match(await get('[data-view=top] strong').innerText(), /88\.9%/);
+  await turnRight();
+  await turnRight();
+  await visible('#buildHull:enabled');
+  assert.equal(await get('.hullLoss:visible').count(), 0);
+  await get('#hullRes').selectOption('96');
+  await visible('#buildHull:enabled');
+  assert.equal(await get('#hullGrid').innerText(), '96 × 67 × 77 格');
+  await click('[data-view=top] [data-fix=remove]');
+  assert(await get('#buildHull').isDisabled());
+  const top = await page.request.get(origin + '/api/views/example/top');
+  const input = get('#hullViews [data-view=top] input');
+  await input.setInputFiles({
+    name: 'sample.png',
+    mimeType: 'image/png',
+    buffer: await top.body(),
+  });
+  await visible('#buildHull:enabled');
+  await input.setInputFiles({ name: 'bad.png', mimeType: 'image/png', buffer: Buffer.from('bad') });
+  await visible('#hullInspect[data-status=error]');
+  // A failed replacement cannot lose the previous valid set of images.
+  assert(await get('#buildHull').isEnabled());
+  await page.keyboard.press('Escape');
+  await click('#openHull');
+  assert(await get('#loadHullExample').isVisible());
+  assert(await get('#buildHull').isDisabled());
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1360, height: 830 });
+  await click('#history');
+  await get('#historyMode').selectOption('hull');
+  assert.equal(await get('.record').count(), 1);
+  await click('.record[data-job="' + views + '"]');
+  await visible('#hullSummary');
+  assert.equal(await get('#generate span').innerText(), '调整三视图');
+  assert(await get('.modes').isHidden());
+  await click('#generate');
+  await visible('#buildHull:enabled');
+  assert.equal(await get('#buildHull span').innerText(), '生成新版本');
+  await page.keyboard.press('Escape');
+  await click('#flowNodes [data-stage=views]');
+  await click('#hullSwitch [data-input="top.png"]');
+  assert.match(await get('#photo').getAttribute('src'), /top\.png$/);
+  await click('#tabs [data-file="model.glb"]');
+  await visible('#tools');
+  assert(await get('#hullSwitch').isHidden());
+  await click('#sheetView');
+  await click('#openOutline:enabled');
+  await click('#useViews');
+  await visible('#saveOutlines:enabled');
+  assert.equal(await get('#outlineTabs .matched').count(), 3);
+  assert.deepEqual(
+    await get('#outlineTabs .matched').evaluateAll((nodes) => nodes.map((n) => n.dataset.face)),
+    ['front', 'right', 'top'],
+  );
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await click('#singleFromViews');
+  await visible('#drop');
+  assert(await get('#hullSummary').isHidden());
+  assert.equal(await get('#generate span').innerText(), '生成模型');
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

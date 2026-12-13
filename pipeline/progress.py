@@ -7,6 +7,7 @@ import re
 SIGNAL = re.compile(r"^FORMA_EVENT ([a-z_]+) (\d{1,10}) (\d{1,10})$")
 RENDER = re.compile(r"\| Sample (\d+)/(\d+)\s*$")
 LABELS = {
+    "hull": "载入三视图抠图",
     "inspect": "核对模型和部件选择",
     "audit": "检查自交与局部薄处",
     "print": "检查打印几何",
@@ -43,6 +44,19 @@ def measure(stage, line):
     phase, current, total = signal[1], int(signal[2]), int(signal[3])
     if not (0 <= current <= total and total):
         return None
+    if stage == "hull" and phase == "hull" and total == 8:
+        labels = (
+            "准备三视图",
+            "计算正面轮廓",
+            "计算右侧轮廓",
+            "计算俯视轮廓",
+            "求三个方向的共同体积",
+            "提取立体表面",
+            "投影顶点色",
+            "写入网格",
+            "检查网格",
+        )
+        return activity(labels[current], current / 9, current=current, total=8, unit="步")
     if stage == "generate" and phase == "sd":
         # Load the pipeline, run N denoising steps, decode and validate the PNG.
         return activity(

@@ -3,6 +3,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 venv=.runtime/venv-3d
+if (( $# > 1 )) || [[ ${1:-} != "" && $1 != "--views" ]]; then
+    echo "用法: bash scripts/setup_3d.sh [--views]" >&2
+    exit 2
+fi
+if [[ ! -x "$venv/bin/python" ]]; then
+    uv venv --python 3.12 "$venv"
+fi
+geometry=(pillow==11.3.0 trimesh==4.7.4 scipy==1.18.1 scikit-image==0.25.2 imageio==2.37.0 numpy==2.2.6)
+if [[ ${1:-} == "--views" ]]; then
+    uv pip install --python "$venv/bin/python" "${geometry[@]}"
+    "$venv/bin/python" pipeline/carve.py --help >/dev/null
+    exit 0
+fi
 source_dir=.runtime/TripoSR
 model_dir=models/triposr
 mkdir -p "$model_dir" "$source_dir"
@@ -36,13 +49,9 @@ fetch "$model_dir/config.yaml" 74ca708ce086bf68e97709ea6b3d91f14717921c04691e840
 fetch "$model_dir/config.json" b87c0270b97db085fd82cf114a761fd0f62ae7914fbd407c752a2260646b689c "$dino/config.json"
 fetch "$model_dir/model.ckpt" 429e2c6b22a0923967459de24d67f05962b235f79cde6b032aa7ed2ffcd970ee "$weights/model.ckpt"
 
-if [[ ! -x "$venv/bin/python" ]]; then
-    uv venv --python 3.12 "$venv"
-fi
 uv pip install --python "$venv/bin/python" --index https://download.pytorch.org/whl/cpu 'torch==2.15.0+cpu'
 uv pip install --python "$venv/bin/python" \
-    omegaconf==2.3.0 pillow==11.3.0 einops==0.8.1 transformers==4.49.0 \
-    trimesh==4.7.4 scikit-image==0.25.2 imageio==2.37.0 numpy==2.2.6
+    omegaconf==2.3.0 einops==0.8.1 transformers==4.49.0 "${geometry[@]}"
 
 tar xzf .runtime/TripoSR.tar.gz --strip-components=1 -C "$source_dir"
 # Only change the pinned local copy. The input is already segmented, and the

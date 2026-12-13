@@ -1,4 +1,4 @@
-import { createOutline } from './outline.js?v=13';
+import { createOutline } from './outline.js?v=14';
 
 const $ = (q) => document.querySelector(q);
 const format = (v) => (v < 0.01 && v > 0 ? '<0.01' : v.toFixed(2));

@@ -1,0 +1,39 @@
+<dialog id="hullDialog" aria-labelledby="hullTitle">
+  <div class="heading">
+    <h2 id="hullTitle">{{ icon('axis-3d') }}三视图建模</h2>
+    <button class="plain" id="loadHullExample">{{ icon('box') }}载入示例</button>
+    <button aria-label="关闭三视图建模" class="plain close">{{ icon('x') }}</button>
+  </div>
+  <p id="hullIntro">点击或拖入同一物体的三张正交图。照片在本机抠图，也可用透明 PNG。</p>
+  <div id="hullViews">
+  {% for tag, label, axis, tip in [('front', '正面', '−Y', '上方朝上'),('right', '右侧', '+X', '物体正面朝左'),('top', '俯视', '+Z', '物体正面朝下')] %}
+    <div class="hullCard" data-view="{{ tag }}">
+      <div class="hullDirection"><b>{{ label }}</b><span>{{ axis }}</span><small>{{ tip }}</small></div>
+      <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
+      <button class="hullPicture" aria-label="选择或替换{{ label }}图">
+        <span>{{ icon('image-plus') }}选择{{ label }}图</span>
+        <img hidden alt="{{ label }}图">
+        <img class="hullLoss" hidden alt="红色区域的轮廓不相容">
+      </button>
+      <div class="hullCardFoot">
+        <strong>待添加</strong>
+        <button class="plain" data-fix="rotate" aria-label="顺时针旋转{{ label }}图" title="顺时针旋转 90°">{{ icon('rotate-cw') }}</button>
+        <button class="plain" data-fix="flip" aria-label="水平翻转{{ label }}图" title="水平翻转">{{ icon('arrow-left-right') }}</button>
+        <button class="plain" data-fix="remove" aria-label="移除{{ label }}图" title="移除">{{ icon('x') }}</button>
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+  <div id="hullInspect" role="status">
+    {{ icon('scan-search') }}<span id="hullMsg"></span>
+    <span id="hullGrid"></span>
+  </div>
+  <div id="hullFields">
+    <label>模型名称<input id="hullName" maxlength="80" placeholder="三视图模型"></label>
+    <label>采样网格<select id="hullRes"><option value="96">96 · 草稿</option><option value="128" selected>128 · 标准</option><option value="192">192 · 精细</option></select></label>
+  </div>
+  <div id="hullFoot">
+    <p>本机将三张抠图保存为新版本，取三面轮廓的共同体积。隐藏凹槽、内腔和背面颜色需手动复核。</p>
+    <button id="buildHull" class="dark" disabled>{{ icon('cuboid') }}<span>生成三维模型</span></button>
+  </div>
+</dialog>

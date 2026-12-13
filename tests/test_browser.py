@@ -11,6 +11,7 @@ from werkzeug.serving import make_server
 from pipeline import candidates, finish, library, server, workflow
 from tests.test_candidates import gallery, picture
 from tests.test_finish import V, glb, params, parent
+from tests.test_hull import images
 from tests.test_recovery import image_fixture
 
 
@@ -62,6 +63,13 @@ def test_version_workflow(tmp_path, monkeypatch):
     candidates.publish(batch)
     batch.persist(status="done", stage="generate", seconds={"generate": 1})
     interrupted, jobs, _ = image_fixture(tmp_path, monkeypatch)
+    views = workflow.Job(workflow.Options(mode="hull"), images(), root=tmp_path)
+    # A lightweight viewer fixture exercises three-view history and controls.
+    # The native mesh and its topology have their own opt-in reconstruction test.
+    (views.folder / "model.glb").write_bytes(tetrahedron(V))
+    views.persist(
+        status="done", stage="blender", seconds={"hull": 1, "blender": 1}, files=views.media()
+    )
     app = server.create_app(tmp_path)
     with make_server("127.0.0.1", 0, app, threaded=True) as local:
         thread = Thread(target=local.serve_forever, daemon=True)
@@ -77,6 +85,7 @@ def test_version_workflow(tmp_path, monkeypatch):
                     *(job.folder.name for job in choices),
                     batch.folder.name,
                     interrupted.folder.name,
+                    views.folder.name,
                 ],
                 cwd=root,
                 check=False,
@@ -89,7 +98,7 @@ def test_version_workflow(tmp_path, monkeypatch):
             local.shutdown()
             thread.join(timeout=5)
     folders = [p for p in tmp_path.iterdir() if p.is_dir()]
-    assert len(folders) == 7
+    assert len(folders) == 8
     jobs.submit_image_job.assert_called_once()
     recovered = next(
         folder
