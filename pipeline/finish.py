@@ -10,6 +10,7 @@ import numpy as np
 
 from .geometry import analyze, overhangs, read_glb
 
+MAX_AUDIT_FACES = 350_000
 AXES = {"x": 0, "y": 1, "z": 2}
 # Stored mesh axes are Blender X, Y, Z. All transforms are proper rotations.
 POSES = {
@@ -25,7 +26,7 @@ def _positive(v, max_value=2000):
 
 
 def recipe(values: dict, report: dict) -> dict:
-    allowed = {"digest", "keep", "pose", "axis", "mm", "ratio", "package", "bed"}
+    allowed = {"digest", "keep", "pose", "axis", "mm", "ratio", "package", "bed", "wall"}
     if type(values) is not dict or set(values) - allowed:
         raise ValueError("只接受修整面板中的参数。")
     if (
@@ -65,6 +66,12 @@ def recipe(values: dict, report: dict) -> dict:
     ):
         raise ValueError("请提供完整的 X、Y、Z 可用空间（毫米）。")
     selected = [report["parts"][k] for k in sorted(keep)]
+    wall = values.get("wall")
+    if wall is not None:
+        if type(wall) not in (float, int) or not 0.01 <= wall <= 2000:
+            raise ValueError("薄处筛查阈值应在 0.01 到 2000 毫米之间。")
+        if sum(p["triangles"] for p in selected) > MAX_AUDIT_FACES:
+            raise ValueError("精细检查支持最多 35 万个选中三角面。可先另存减面版本，再检查。")
     if package and not all(p["closed"] for p in selected):
         raise ValueError(
             "选中部件含开放边界、异常拓扑或体积方向问题。请修复后再导出打印文件，或仅生成 Blender 版本。"
@@ -81,6 +88,8 @@ def recipe(values: dict, report: dict) -> dict:
         "package": package,
         "bed": bed,
     }
+    if wall is not None:
+        result["wall"] = float(wall)
     scale_to_mm((hi - lo)[list(POSES[pose][0])], result)
     return result
 
@@ -182,7 +191,9 @@ def prepare_version(previous, folder, values):
         json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     return {
-        "stages": ["inspect", "blender"] + (["print"] if settings["package"] else []),
+        "stages": ["inspect", "blender"]
+        + (["audit"] if settings.get("wall") else [])
+        + (["print"] if settings["package"] else []),
         "resume_from": "finish",
         "finish": settings,
     }

@@ -13,7 +13,7 @@ from threading import BoundedSemaphore, RLock
 from flask import Flask, abort, jsonify, render_template, request, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException
 
-from . import colab, finish, geometry, printing
+from . import audit, colab, finish, geometry, printing
 from .workflow import BLENDER, ID_RE, ROOT, RUNS, Job, Options, installed, read_job
 
 
@@ -28,6 +28,7 @@ def create_app(runs: Path = RUNS):
     pending = {}
     queue_lock = RLock()
     analyze_lock = RLock()
+    audit_slot = BoundedSemaphore(1)
     token = secrets.token_urlsafe(24)
 
     @app.before_request
@@ -277,8 +278,24 @@ def create_app(runs: Path = RUNS):
         except ValueError as exc:
             abort(400, str(exc))
 
+    @app.post("/api/jobs/<key>/audit")
+    def audit_model(key):
+        request.max_content_length = 64 * 1024
+        values = request.get_json(silent=True)
+        job = get_job(key)
+        if not audit_slot.acquire(blocking=False):
+            abort(429, "本机正在检查其他模型，请稍后再试。")
+        try:
+            path = finish.validate_source(job, runs / key)
+            return jsonify(audit.check(path, values, BLENDER))
+        except ValueError as exc:
+            abort(400, str(exc))
+        finally:
+            audit_slot.release()
+
     @app.post("/api/jobs/<key>/finish")
     def finish_model(key):
+        request.max_content_length = 64 * 1024
         if request.content_length and request.content_length > 64 * 1024:
             abort(400, "修整参数过长。")
 

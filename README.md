@@ -1,4 +1,4 @@
-# Forma · 造物工坊 v0.3
+# Forma · 造物工坊 v0.3.1
 
 把中文或英文描述、单张图片或带顶点色的网格变为可编辑的 Blender 工程。可以全程本机运行，也可以把 Stable Diffusion 生图、TripoSR 重建交给 Colab。Blender 整理、渲染和导出在本机完成。
 
@@ -80,6 +80,16 @@ cd ~/Projects/blender-workflow
 4. **选择面数**。默认保留原始面数。50% 和 25% 仅作用于选中部件中面数最多的一件，不足 100 面时跳过。附件保留。预览使用输入网格，实际减面结果和尺寸以生成后的报告为准。展开「校验可用空间」可填实际可用宽深高，超限会提示。未指定机型时不推断热床或排除区。
 5. **生成新版本**。可选「导出打印文件」。选中部件未通过基础闭合和方向检查时，仅可生成建模版本。任务会复核导出结果的部件总数、闭合状态、材质信息、底面和目标尺寸，未通过时停止发布相应输出。原任务始终保留。点「对比」拖动分界线，可用同一相机对比两版及线框。「流程详情」可以回到上游或修改上一次修整的参数。
 6. **交给拓竹切片软件**。点击「Bambu Studio」，下载 3MF 或 STL，或再点「用 Bambu Studio 打开 3MF」。两种文件仅含毫米几何，STL 本身没有单位元数据。3MF 不含机型、颜色、耗材、AMS 映射或切片配置。需要贴图和顶点色时使用 GLB 或 Blender 工程。
+
+### 定位疑似薄处、相交面与拓扑异常
+
+选择尺寸后展开「精细检查」，按你的设计要求填写薄处筛查阈值，点击「检查当前模型」。1 mm 是可修改的示例值，没有绑定机型、耗材或喷嘴。结果按原模型的三角面索引高亮，使用左右箭头切换相邻区域。「全貌」保留当前标记并回到整体视角，「定位」返回局部视角。改动尺寸、方向或保留部件后，旧结果失效，需要重新检查。
+
+- 诊断通过独立的本机 Blender 后台进程执行。输入为已验证的 GLB，对原任务只读，一次最多检查 35 万个选中三角面。更大的模型可以先另存一个减面版本。
+- 自交检测基于 Blender 的三角形包围盒层次结构，忽略共享顶点的面。重合面、共面、共享索引和完全嵌套的结构可能漏检。相交也可能是设计者有意组合的两个部件。
+- 薄处检测仅对闭合部件执行。从每个三角面中心沿法线向内采样，匹配同一部件上方向相对且不共享顶点的首个命中面。报告的是命中阈值的面数和其中的最小采样距离，不是整个模型的精确最小壁厚。尖角、邻近孔洞和细节可能需要人工判断。
+- 精细检查成功后默认勾选「生成后对新网格再检查一次」，可取消。若开启，工作流会在 Blender 导出后增加「复核成品」节点，用最终实际网格重新计算，并把结果写入 `mesh-report.json`。点击该节点的「定位成品问题」可在最终模型上重新定位。
+- 仅有可疑薄处或相交提示时可保留几何文件。基础拓扑未通过时不生成打印文件。屏幕上的风险标记不会改变导出材质或颜色。
 
 **切片前请复核**　闭合检查不能排除自交、薄壁和隐藏面问题。选择自己的机型、喷嘴与耗材并复核尺寸、贴底方向、可用空间、支撑、桥接和分层结果。平台不会自动发起打印，不会向打印机发送数据。本机测试中的示例型号和层高只用于验证文件交接。
 
@@ -194,7 +204,8 @@ H3 默认 SD 1.5 与独立笔记本中的 DreamShaper 8 使用不同权重，采
 ```bash
 JOB_ID=20260101-120000-abcdef
 ./studio inspect "$JOB_ID"
-./studio finish "$JOB_ID" --mm 80 --axis max --pose upright --ratio 100 --print-files
+./studio inspect "$JOB_ID" --mm 80 --wall 1
+./studio finish "$JOB_ID" --mm 80 --axis max --pose upright --ratio 100 --wall 1 --print-files
 # 多部件示例，仅保留 1 和 3。按实际情况替换可用空间参数
 ./studio finish "$JOB_ID" --keep 1 3 --mm 90 --axis z --ratio 50 --bed 180 180 180 --print-files
 ```
@@ -244,6 +255,7 @@ bash scripts/setup.sh
 - `pipeline/progress.py` 计算真实阶段进度，`pipeline/worker.py` 读取子进程事件并响应取消。`pipeline/checkpoints.py` 校验所需文件并复制到独立版本。服务端提供 `GET /api/jobs/<id>`、`POST /api/jobs/<id>/cancel`、`POST /api/jobs/<id>/continue`。所有写操作仍需要页面的 `X-Studio` 令牌。
 - `pipeline/geometry.py` 读取本项目导出的单物体 GLB，`pipeline/finish.py` 校验部件与尺寸，`pipeline/blender_finish.py` 在 Blender 中完成修整，`pipeline/printing.py` 写入二进制 STL 和 3MF。网页先请求 `GET /api/jobs/<id>/inspect`，再向 `POST /api/jobs/<id>/finish` 发送 JSON。接口的 `keep` 使用从 0 开始的部件 ID，`digest` 必须与检查结果一致。成功后返回新的队列任务。仅 `POST /api/jobs/<id>/open-bambu` 触发桌面程序。
 - 在已装对应可选运行环境时，`FORMA_TEST_BAMBU=1 FORMA_TEST_TRIPOSR=1 .venv/bin/python -m pytest -q` 增加 Bambu Studio 文件解析和本机三维推理检查。常规测试可在干净副本通过 `uv sync --frozen --python 3.12` 后执行，不要求下载模型权重。
+- `POST /api/jobs/<id>/audit` 接收与修整相同的部件指纹及选择，另加 `wall` 表示疑似薄处阈值（mm）。`pipeline/blender_audit.py` 通过网格空间索引查询，`static/audit.js` 和 `frontend/defects.js` 在原几何上定位。
 - `static/finish.js` 处理修整参数与预览。`static/flow.js` 负责步骤图和详情，`static/mask.js` 负责浏览器端的蒙版编辑。更改这两个模块无须重新打包预览器。
 - `pipeline/server.py` 提供本机网页和任务接口。前端已包含编译后的预览器。仅修改预览器或图标时需要进入 `frontend/` 运行 `npm ci && npm run build`。
 - `.runtime/`、`.venv/`、`models/`、`runs/` 不加入 Git。源码包不含模型、Python 环境、Blender 安装包和历史任务。

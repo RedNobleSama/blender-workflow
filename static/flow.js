@@ -25,6 +25,7 @@ const titles = {
   mesh: '导入网格',
   blender: 'Blender 导出',
   inspect: '网格检查',
+  audit: '复核成品',
   print: '打印文件',
 };
 const icons = {
@@ -35,6 +36,7 @@ const icons = {
   mesh: 'file-box',
   blender: 'box',
   inspect: 'scan-search',
+  audit: 'shield-check',
   print: 'printer',
 };
 const output = {
@@ -45,10 +47,12 @@ const output = {
   mesh: 'raw.ply',
   blender: 'model.glb',
   inspect: 'original.glb',
+  audit: 'mesh-report.json',
   print: 'model.3mf',
 };
 const descriptions = {
   inspect: '复核修整前的网格，检查保留部件、拓扑和输入文件。',
+  audit: '使用已导出模型的真实尺寸检测相交面和疑似薄处。可在「修整与打印」中重新检查并定位。',
   print:
     '从已复核的模型写出毫米单位的 3MF 与 STL，只包含几何。请在 Bambu Studio 中确认机型、支撑和切片。',
   source: '读取参考图，校正方向并保存为 PNG。',
@@ -197,6 +201,7 @@ export function createFlow({
           mesh: '网格',
           blender: '导出',
           inspect: '检查',
+          audit: '复核',
           print: '打印文件',
         };
         text.append(
@@ -219,7 +224,7 @@ export function createFlow({
         item.append(art, text, mark);
         if (state === 'running') item.append(create('span', 'subProgress'));
         item.title =
-          (!detail && s !== 'print' && has(j, output[s]) ? '预览' : '查看步骤') +
+          (!detail && !['print', 'audit'].includes(s) && has(j, output[s]) ? '预览' : '查看步骤') +
           ' · ' +
           stageName(j, s);
         item.onclick = () => {
@@ -227,7 +232,7 @@ export function createFlow({
             following = false;
             selected = s;
             showDetail(true);
-          } else if (s !== 'print' && has(job, output[s])) preview(output[s]);
+          } else if (!['print', 'audit'].includes(s) && has(job, output[s])) preview(output[s]);
           else open(s);
         };
         host.append(item);
@@ -450,7 +455,7 @@ export function createFlow({
       return;
     }
     const show = has(j, output[s]);
-    if (show && s !== 'print')
+    if (show && !['print', 'audit'].includes(s))
       action('previewStep', '预览这一步', () => {
         dialog.close();
         preview(output[s]);
@@ -460,7 +465,11 @@ export function createFlow({
       foot.textContent = [
         r?.floating ? r.floating + ' 个部件悬空，请检查支撑。' : '',
         r?.fits === false ? '尺寸超出填写的可用空间。' : '',
-        s === 'print' ? '未检测薄壁、自交或实际切片效果。' : '每次修整保留原版本和文件。',
+        s === 'print'
+          ? r?.audit
+            ? '几何筛查不能替代实际切片检查。'
+            : '未检测薄壁、自交或实际切片效果。'
+          : '每次修整保留原版本和文件。',
       ].join('');
       if (j.parent)
         action(
@@ -473,7 +482,17 @@ export function createFlow({
           },
           !has(j, 'model.3mf'),
         );
-      if (has(j, 'model.3mf'))
+      if (s === 'audit' && has(j, 'model.glb'))
+        action(
+          'locateReport',
+          '定位成品问题',
+          async () => {
+            dialog.close();
+            await finish.open(j, null, true);
+          },
+          true,
+        );
+      else if (has(j, 'model.3mf'))
         action(
           'printFromFlow',
           '导入 Bambu Studio',
@@ -569,6 +588,17 @@ export function createFlow({
         ['实测尺寸', measured ? measured + ' mm' : '待测量'],
         ['三角面', fmt(r?.triangles)],
       ];
+      if (s === 'audit')
+        return [
+          ['薄处阈值', settings.wall + ' mm'],
+          ['疑似相交', r?.audit ? r.audit.intersection_pairs + ' 对' : '待检查'],
+          [
+            '疑似薄处',
+            r?.audit ? (r.audit.sampled_faces ? fmt(r.audit.thin_faces) + ' 面' : '未采样') : '待检查',
+          ],
+          ['最小命中距离', r?.audit?.min_sample_mm != null ? r.audit.min_sample_mm + ' mm' : null],
+          ['采样面数', fmt(r?.audit?.sampled_faces)],
+        ];
       if (s === 'print')
         return [
           ...common,
@@ -651,7 +681,7 @@ export function createFlow({
     const picture = $('#detailPreview');
     picture.replaceChildren();
     picture.className = '';
-    picture.disabled = s === 'print' || !has(j, output[s]);
+    picture.disabled = ['print', 'audit'].includes(s) || !has(j, output[s]);
     showImage(j, s, picture);
     picture.onclick = () => {
       dialog.close();

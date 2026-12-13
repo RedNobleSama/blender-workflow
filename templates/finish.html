@@ -18,6 +18,16 @@
         <button id="partWire" class="square" aria-label="切换预览线框" title="线框" aria-pressed="false">{{ icon('waypoints') }}</button>
         <button id="partHome" class="square" aria-label="重置预览视角" title="重置视角">{{ icon('focus') }}</button>
       </div>
+      <div id="issuePin" hidden aria-hidden="true"></div>
+      <div id="issueNavigator" hidden>
+        <i></i><span id="regionName"></span>
+        <button id="previousRegion" aria-label="上一个区域">{{ icon('arrow-left') }}</button>
+        <span id="regionIndex"></span>
+        <button id="nextRegion" aria-label="下一个区域">{{ icon('arrow-right') }}</button>
+        <button id="regionZoom" title="放大选中区域" aria-label="放大选中区域">{{ icon('plus') }}</button>
+        <button id="regionHome">全貌</button>
+        <button id="exitRegion" aria-label="关闭问题定位">{{ icon('x') }}</button>
+      </div>
       <div id="riskNote" hidden role="status"><i></i><span id="riskLabel"></span><button id="underView" title="从底部观察悬垂区">仰视</button></div>
       <div id="benchMessage" role="status"></div>
       <div id="footprint">
@@ -28,7 +38,7 @@
         <small>mm</small>
       </div>
     </section>
-    <form id="finishForm">
+    <form id="finishForm" novalidate>
       <div id="finishSettings">
         <section>
           <div class="stepHead"><h3>{{ icon('component') }}保留部件 <small id="keepCount"></small></h3>
@@ -54,6 +64,21 @@
             </select>
             <label><input type="number" id="sizeMm" aria-label="目标尺寸，毫米" min="1" max="2000" step="any" required inputmode="decimal" value="80"><span>mm</span></label>
           </div>
+          <details id="deepCheck">
+            <summary>{{ icon('scan-search') }}精细检查<span id="auditSummary">自交 · 薄处 · 拓扑</span>{{ icon('chevron-down') }}</summary>
+            <div class="auditLine">
+              <label>薄处阈值<input type="number" id="wall" min="0.01" max="2000" step="any" inputmode="decimal" value="1">mm</label>
+              <button type="button" id="audit" class="border">检查当前模型</button>
+            </div>
+            <div id="auditNotes" role="status" hidden></div>
+            <div id="auditHits" hidden>
+              <button type="button" data-issue="1">拓扑异常<b></b></button>
+              <button type="button" data-issue="2">疑似自交<b></b></button>
+              <button type="button" data-issue="4">疑似薄处<b></b></button>
+            </div>
+            <label id="auditAfterLine"><input type="checkbox" id="auditAfter">生成后对新网格再检查一次</label>
+            <div class="quiet">仅筛查选中部件。薄处按闭合表面的法线采样，可能漏检。阈值由你指定。</div>
+          </details>
         </section>
         <section>
           <div class="stepHead"><h3>{{ icon('waypoints') }}保留面数</h3><span id="estimate"></span></div>

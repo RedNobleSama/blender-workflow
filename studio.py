@@ -17,6 +17,8 @@ def main():
     commands.add_parser("colab-check", help="检测 H3 保存的算力连接及模型，不提交任务")
     inspect = commands.add_parser("inspect", help="检查已生成 GLB 的尺寸和分离部件")
     inspect.add_argument("job_id")
+    inspect.add_argument("--mm", type=float, help="按最长边预估薄处筛查尺寸，单位毫米")
+    inspect.add_argument("--wall", type=float, help="指定疑似薄处的筛查阈值，单位毫米")
     refine = commands.add_parser("finish", help="保留选中部件、调整尺寸并创建新版本")
     refine.add_argument("job_id")
     refine.add_argument("--mm", type=float, required=True, help="目标尺寸（毫米）")
@@ -28,6 +30,7 @@ def main():
         "--ratio", choices=[100, 50, 25], type=int, default=100, help="主体三角面保留百分比"
     )
     refine.add_argument("--keep", nargs="+", type=int, help="保留的部件序号，从 1 开始，默认全部")
+    refine.add_argument("--wall", type=float, help="生成后复核自交及薄处，单位毫米")
     refine.add_argument("--print-files", action="store_true", help="同时生成几何 3MF 和 STL")
     refine.add_argument(
         "--bed", nargs=3, metavar=("X", "Y", "Z"), type=float, help="可用空间参考，单位毫米"
@@ -96,6 +99,28 @@ def main():
                     f"部件 {p['id'] + 1}  顶点 {p['vertices']:,}  三角面 {p['triangles']:,}  {'封闭' if p['closed'] else '需检查'}"
                 )
             if args.command == "inspect":
+                if args.wall is not None:
+                    from pipeline import audit
+
+                    mm = (
+                        args.mm
+                        if args.mm is not None
+                        else max(prior.get("result", {}).get("dimensions_mm", [80]))
+                    )
+                    detail = audit.check(
+                        source,
+                        {
+                            "digest": result["digest"],
+                            "keep": list(range(len(result["parts"]))),
+                            "mm": mm,
+                            "wall": args.wall,
+                        },
+                        workflow.BLENDER,
+                    )
+                    detail.pop("flags")
+                    result["audit"] = {**detail, "max_mm": mm}
+                elif args.mm is not None:
+                    parser.error("用于精细检查的 --mm 需配合 --wall。")
                 print(json.dumps(result, ensure_ascii=False, indent=2))
                 return 0
             keep = [i - 1 for i in args.keep] if args.keep else list(range(len(result["parts"])))
@@ -110,6 +135,7 @@ def main():
                     "ratio": args.ratio,
                     "package": args.print_files,
                     "bed": args.bed,
+                    "wall": args.wall,
                 },
             )
             print(job.folder, flush=True)

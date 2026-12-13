@@ -1,4 +1,5 @@
-import { createViewer } from './viewer.min.js?v=4';
+import { createAudit } from './audit.js?v=5';
+import { createViewer } from './viewer.min.js?v=5';
 
 const $ = (q) => document.querySelector(q);
 const all = (q) => Array.from(document.querySelectorAll(q));
@@ -77,8 +78,18 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     riskMode = false,
     riskSettings = null,
     lastView = '';
+  const audit = createAudit({
+    request,
+    update,
+    getViewer: () => viewer,
+    showAssembly: () => {
+      focus = -1;
+      solo = riskMode = false;
+      preview();
+    },
+  });
   const postingState = () => {
-    $('#commitFinish').disabled = posting || !$('#finishError').hidden;
+    $('#commitFinish').disabled = posting || audit.checking() || !$('#finishError').hidden;
     $('#finisher .close').disabled = posting;
     $('#finishSettings').inert = posting;
     form.setAttribute('aria-busy', String(posting));
@@ -89,6 +100,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
       keep: report.parts.filter((p) => retained.has(p.id)).map((p) => p.id),
       pose,
       ratio,
+      wall: audit.wall(),
       axis: $('#fitAxis').value,
       mm: $('#sizeMm').valueAsNumber,
       package: !$('#package').disabled && $('#package').checked,
@@ -139,6 +151,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     }
   }
   function locate(id, isolate) {
+    audit.clearMarks();
     if (!isolate) riskMode = false;
     if (focus === id && solo === isolate) {
       focus = -1;
@@ -219,13 +232,15 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
   }
   function update() {
     if (!report) return;
-    const { axis, mm, bed, keep } = values();
+    const config = values();
+    const { axis, mm, bed, keep } = config;
     const selected = keep.map((i) => report.parts[i]);
     const closed = selected.every((p) => p.closed);
     const { result, gap, error, floor, scale } = measure(selected, pose, axis, mm);
     riskSettings = closed && !error ? { pose, floor, scale } : null;
     $('#overhang').disabled = !riskSettings;
     if (!riskSettings) riskMode = false;
+    const auditError = audit.sync(config, !error, ready);
     const main = selected[0];
     const canReduce = main.triangles >= 100;
     if (!canReduce) ratio = 100;
@@ -297,7 +312,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     $('#footprint').title = warnings.join(' ') || '按全部保留部件计算，减面后以导出实测为准';
     setNote(
       '#finishError',
-      error || (invalidBed ? '请填写完整的可用空间（1 至 5000 mm），或全部清空。' : ''),
+      error || auditError || (invalidBed ? '请填写完整的可用空间（1 至 5000 mm），或全部清空。' : ''),
     );
     postingState();
     preview();
@@ -310,6 +325,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     $('#partsList').scrollTop = 0;
     form.reset();
     const same = saved?.digest === report.digest;
+    audit.init(job, same ? saved : null);
     retained = new Set(same ? saved.keep : report.parts.map((p) => p.id));
     pose = same ? saved.pose : 'upright';
     ratio = same ? saved.ratio : 100;
@@ -336,7 +352,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     setNote('#benchMessage', '载入三维预览…');
     update();
   }
-  async function open(source, saved) {
+  async function open(source, saved, diagnose = false) {
     if (dialog.open) return;
     const revision = ++session;
     job = source;
@@ -369,12 +385,18 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
       viewer?.clear();
       setNote('#benchMessage', '三维预览不可用，仍可通过部件列表修整。');
     }
+    if (diagnose && revision === session) {
+      $('#deepCheck').open = true;
+      $('#deepCheck').scrollIntoView({ block: 'nearest' });
+      $('#audit').click();
+    }
   }
   dialog.addEventListener('cancel', (e) => {
     if (posting) e.preventDefault();
   });
   dialog.addEventListener('close', () => {
     session++;
+    audit.reset();
     report = ids = undefined;
     ready = false;
     rows = [];
@@ -398,6 +420,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
   $('#partHome').onclick = () => viewer?.home();
   $('#underView').onclick = () => viewer.underside();
   $('#overhang').onclick = () => {
+    audit.clearMarks();
     riskMode = !riskMode;
     if (!solo) focus = -1;
     preview();
@@ -453,6 +476,10 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     $('#printDims').textContent = dims(r.dimensions_mm);
     $('#printStats').textContent = fmt(r.triangles) + ' 面 · ' + r.parts + ' 个部件 · 仅几何';
     const notes = [];
+    if (r.audit?.intersection_pairs)
+      notes.push('疑似相交 ' + r.audit.intersection_pairs + ' 对，请在 Blender 中复核。');
+    if (r.audit?.thin_faces)
+      notes.push(r.audit.thin_faces + ' 个面命中 ' + r.audit.wall_mm + ' mm 薄处筛查，请检查壁厚。');
     setNote(
       '#localSlope',
       r.overhang?.triangles

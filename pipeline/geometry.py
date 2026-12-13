@@ -166,7 +166,7 @@ def components(mesh: Mesh):
     return renumber[roots]
 
 
-def _edge_defects(faces, groups, n):
+def _edge_defects(faces, groups, n, issues=None):
     """Check closedness, winding and vertex fans on the actual indexed triangles."""
     count = len(faces)
     first = faces.ravel().astype(np.int64)
@@ -197,6 +197,14 @@ def _edge_defects(faces, groups, n):
     fan_root = np.full(nverts, len(corner), np.int32)
     np.minimum.at(fan_root, first, corner)
     defects = np.unique(first[fan_root[first] != corner])
+    if issues is not None:
+        # Mask original triangle indices, without joining duplicates or sorting
+        # vertices. The browser and Blender use exactly the same triangle IDs.
+        issues[order[np.repeat(~paired, sizes)] // 3] = True
+        issues[i[flipped] // 3] = True
+        issues[j[flipped] // 3] = True
+        if len(defects):
+            issues[np.isin(faces, defects).any(axis=1)] = True
     return {
         "boundary_edges": np.bincount(part[sizes == 1], minlength=n),
         "non_manifold_edges": np.bincount(part[sizes != 2], minlength=n),
@@ -205,7 +213,7 @@ def _edge_defects(faces, groups, n):
     }
 
 
-def analyze(mesh: Mesh, *, preview=False):
+def analyze(mesh: Mesh, *, preview=False, issues=None):
     xyz, faces = mesh.points, mesh.faces
     groups = components(mesh)
     n = int(groups.max()) + 1
@@ -216,7 +224,7 @@ def analyze(mesh: Mesh, *, preview=False):
     highs = -lows
     np.minimum.at(lows, groups, xyz)
     np.maximum.at(highs, groups, xyz)
-    checks = _edge_defects(faces, groups, n)
+    checks = _edge_defects(faces, groups, n, issues)
     area = np.zeros(n)
     volume = np.zeros(n)
     degenerate = np.zeros(n, np.int64)
@@ -229,6 +237,11 @@ def analyze(mesh: Mesh, *, preview=False):
         area += np.bincount(ids, twice_area / 2, minlength=n)
         volume += np.bincount(ids, np.einsum("ij,ij->i", a, normal) / 6, minlength=n)
         degenerate += np.bincount(ids[twice_area <= 1e-20], minlength=n)
+        if issues is not None:
+            issues[chunk] |= twice_area <= 1e-20
+    if issues is not None:
+        # For a fully closed but inward-facing shell, indicate its whole surface.
+        issues |= (volume[which] <= 0) & (checks["boundary_edges"][which] == 0)
     checks["degenerate_faces"] = degenerate
     parts = []
     for i in range(n):

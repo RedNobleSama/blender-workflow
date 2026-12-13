@@ -1,6 +1,7 @@
 // Perspective instrument markings in a single plane. Shader colours are display RGB,
 // composed premultiplied so the same canvas exports correctly over transparent PNG.
 import * as THREE from 'three';
+import { highlightFaces } from './defects.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { PLYLoader } from 'three/examples/jsm/loaders/PLYLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -211,7 +212,11 @@ export function createViewer(host) {
     compareMesh,
     overlay,
     steep,
+    defects,
+    pointOfInterest,
+    closeup = false,
     isWire = false;
+  const pin = host.parentElement.querySelector('#issuePin');
   const glow = new THREE.MeshBasicMaterial({
     color: 0xffb85b,
     transparent: true,
@@ -237,6 +242,12 @@ export function createViewer(host) {
       }
       renderer.setScissorTest(false);
     } else renderer.render(scene, camera);
+    if (pin && pointOfInterest) {
+      const { x, y, z } = pointOfInterest.clone().project(camera);
+      pin.hidden = Math.abs(x) > 1 || Math.abs(y) > 1 || Math.abs(z) > 1;
+      pin.style.left = (x + 1) * 50 + '%';
+      pin.style.top = (1 - y) * 50 + '%';
+    }
     const value = String(Math.round((100 * baseline) / controls.getDistance()));
     if (host.dataset.zoom !== value) host.dataset.zoom = value;
     const inverse = camera.quaternion.clone().invert();
@@ -281,7 +292,7 @@ export function createViewer(host) {
   }
   function zoom(factor) {
     if (!asset || !Number.isFinite(factor) || factor <= 0) return;
-    camera.position.divideScalar(factor);
+    camera.position.sub(controls.target).divideScalar(factor).add(controls.target);
     controls.update(0);
   }
 
@@ -345,10 +356,17 @@ export function createViewer(host) {
     }
     baseline = hi;
     camera.setViewOffset(w, h, 0, h * offset, w, h);
-    controls.minDistance = Math.max(1.3, baseline / 4);
+    if (reset) {
+      closeup = false;
+      controls.target.set(0, 0, 0);
+    }
+    controls.minDistance = closeup ? 0.04 : Math.max(1.3, baseline / 4);
     controls.maxDistance = baseline * 3;
     if (reset) camera.position.copy(direction);
-    camera.position.setLength(baseline * ratio);
+    camera.position
+      .sub(controls.target)
+      .setLength(baseline * ratio)
+      .add(controls.target);
     if (!controls.update(0)) draw();
   }
   new ResizeObserver(() => resize()).observe(host);
@@ -500,7 +518,34 @@ export function createViewer(host) {
     controls.update(0);
     draw();
   }
+  function clearMarks() {
+    pointOfInterest = null;
+    if (pin) pin.hidden = true;
+    defects?.dispose();
+    defects = null;
+    if (closeup) home();
+  }
+  function mark(flags, kind) {
+    clearMarks();
+    if (flags && kind && meshes[0])
+      defects = highlightFaces(meshes[0].mesh, meshes[0].source, flags, kind);
+    draw();
+    return defects?.count || 0;
+  }
+  function region(i) {
+    if (!defects || i < 0 || i >= defects.count) return;
+    const { center, direction, diameter } = defects.frame(i);
+    closeup = true;
+    pointOfInterest = center;
+    controls.target.copy(center);
+    const d = THREE.MathUtils.clamp((diameter * 3.6) / Math.min(1, camera.aspect), 1.85, baseline);
+    controls.minDistance = 0.04;
+    camera.position.copy(direction).setLength(d).add(center);
+    controls.update(0);
+    draw();
+  }
   function clearGlow() {
+    clearMarks();
     clearSlope();
     if (overlay) {
       overlay.removeFromParent();
@@ -704,5 +749,7 @@ export function createViewer(host) {
     curtain,
     slope,
     underside,
+    mark,
+    region,
   };
 }

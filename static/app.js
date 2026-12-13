@@ -1,6 +1,6 @@
-import { createViewer } from './viewer.min.js?v=4';
-import { createFlow } from './flow.js?v=4';
-import { createFinish } from './finish.js?v=4';
+import { createViewer } from './viewer.min.js?v=5';
+import { createFlow } from './flow.js?v=5';
+import { createFinish } from './finish.js?v=5';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
 const token = $('meta[name="studio-token"]').content;
@@ -11,6 +11,7 @@ const labels = {
   reconstruct: 'TripoSR 重建',
   blender: 'Blender 导出',
   inspect: '网格检查',
+  audit: '复核成品',
   print: '打印文件',
 };
 const names = {

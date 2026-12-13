@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import colab, finish, printing, progress, worker
+from . import audit, colab, finish, printing, progress, worker
 from .checkpoints import restore
 from .mesh_input import import_mesh
 from .prepare import EXCLUDE, ROOT, SEGMENTER, STYLE, TRANSLATOR, cutout, english, save_input
@@ -28,6 +28,7 @@ BLENDER = ROOT / ".runtime/blender/blender"
 THREADS = str(min(8, os.cpu_count() or 1))
 STAGES = {
     "inspect": "网格体检",
+    "audit": "复核成品网格",
     "print": "生成打印文件",
     "source": "准备参考图",
     "generate": "Stable Diffusion 生图",
@@ -436,12 +437,46 @@ class Job:
             )
         )
 
+    def publish_report(self, report):
+        summary = {
+            "input": self.data["input_report"],
+            "settings": self.data["finish"],
+            "result": report,
+            "note": (
+                "自交和沿法线的薄处检查均为几何筛查，不能保证没有碰撞或满足目标壁厚。"
+                if "audit" in report
+                else "几何和尺寸检查未包含自交与薄处筛查。"
+            )
+            + "未验证实际支撑、材料、设备或打印效果。",
+        }
+        path = self.folder / ".report.tmp"
+        path.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        path.replace(self.folder / "mesh-report.json")
+        self.persist(result=report)
+
     def perform(self, stage: str):
         o = self.opts
         cut = self.folder / "cutout.png"
         raw = self.folder / "raw.ply"
         if stage == "inspect":
             self.persist(input_report=finish.preflight(self.folder, self.data["finish"]))
+            return
+        if stage == "audit":
+            # Re-evaluate the actual exported geometry, including decimation.
+            result = self.data["result"]
+            checks = audit.check(
+                self.folder / "model.glb",
+                {
+                    "digest": result["digest"],
+                    "keep": list(range(result["parts"])),
+                    "mm": max(result["dimensions_mm"]),
+                    "wall": self.data["finish"]["wall"],
+                },
+                BLENDER,
+                check_cancel=self.check,
+            )
+            checks.pop("flags")
+            self.publish_report({**result, "audit": checks})
             return
         if stage == "print":
             printing.export_print(self.folder, self.data["result"], self.print_event)
@@ -527,14 +562,5 @@ class Job:
                 report = finish.inspect_result(
                     self.folder, self.data["finish"], self.data["input_report"]
                 )
-                summary = {
-                    "input": self.data["input_report"],
-                    "settings": self.data["finish"],
-                    "result": report,
-                    "note": "仅检查几何和尺寸，未验证自交、壁厚、支撑、材料、设备或打印效果。",
-                }
-                (self.folder / "mesh-report.json").write_text(
-                    json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-                )
-                self.persist(result=report)
+                self.publish_report(report)
             self.persist(stats=stats)
