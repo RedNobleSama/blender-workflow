@@ -1,0 +1,152 @@
+<dialog id="graphDialog" aria-labelledby="graphTitle">
+  <div class="gHeader">
+    <h2 id="graphTitle">{{ icon('workflow') }}工作流画布</h2>
+    <div class="gSwitch" role="group" aria-label="画布模式">
+      <button id="graphDraft" aria-pressed="true">{{ icon('pencil-ruler') }}编排</button>
+      <button id="graphLive" aria-pressed="false">{{ icon('activity') }}运行记录</button>
+    </div>
+    <div class="gSpacer"></div>
+    <button id="graphMain" class="plain" title="以主页当前输入新建编排">{{ icon('refresh-cw') }}<span>同步主页输入</span></button>
+    <button id="graphManage" class="border" aria-haspopup="dialog">{{ icon('bookmark') }}<span>我的模板</span></button>
+    <button class="close plain" aria-label="关闭工作流画布">{{ icon('x') }}</button>
+  </div>
+  <div id="graphBody">
+    <div class="gBoard">
+      <div id="graphPalette">
+        <select id="graphPreset" aria-label="载入工作流模板"><option value="">载入模板</option></select>
+        <div class="gSep"></div>
+        <label>输入
+          <select id="graphInput" aria-label="工作流输入">
+            <option value="text">文字生图</option><option value="image">参考图</option>
+            <option value="mesh">已有网格</option><option value="views">三视图</option>
+            <option value="reference" hidden>复用参考图</option><option value="matte" hidden>复用抠图</option><option value="raw" hidden>复用网格</option>
+          </select>
+        </label>
+        <button id="graphCut" aria-pressed="true" data-insert="cutout">{{ icon('scan-line') }}抠图</button>
+        <button id="graphTripo" aria-pressed="true" data-insert="reconstruct">{{ icon('cuboid') }}TripoSR</button>
+        <button id="graphFinish" aria-pressed="false" data-insert="refine">{{ icon('pencil-ruler') }}修整</button>
+        <button id="graphUndo" class="plain" title="撤销编排修改" aria-label="撤销编排修改" disabled>{{ icon('undo-2') }}</button>
+      </div>
+      <div id="graphTracker" hidden>
+        <span id="graphState"></span>
+        <div class="meter" role="progressbar" id="graphMeter" aria-label="本次运行进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+        <strong id="graphPercent"></strong><span id="graphCount"></span>
+        <button id="graphStop" class="border" hidden>{{ icon('square') }}<span>取消任务</span></button>
+      </div>
+      <div id="graphPad" aria-label="节点画布，拖动节点可调整位置，拖动空白处平移，滚轮缩放" tabindex="0">
+        <div id="graphWorld">
+          <svg id="graphWires" width="1" height="1" aria-hidden="true"></svg>
+          <div id="graphBlocks"></div>
+        </div>
+        <div id="graphTools">
+          <button id="graphMinus" aria-label="缩小画布" title="缩小">{{ icon('minus') }}</button>
+          <button id="graphZoom" title="恢复到 100%">100%</button>
+          <button id="graphPlus" aria-label="放大画布" title="放大">{{ icon('plus') }}</button>
+          <i></i><button id="graphFit" aria-label="适应画布" title="适应画布  F">{{ icon('focus') }}</button>
+          <button id="graphArrange" aria-label="自动排列节点" title="自动排列节点">{{ icon('network') }}<span>排列</span></button>
+        </div>
+        <div id="graphMap" aria-hidden="true"><svg viewBox="0 0 140 76"></svg></div>
+        <div id="graphBubble" role="status" hidden></div>
+      </div>
+      <div class="gFoot"><span id="graphName"></span><span id="graphHelp"></span></div>
+    </div>
+    <div id="graphInspector">
+      <div class="gPanelTitle"><span id="graphStep"></span><h3 id="graphSelected"></h3><span id="graphKind"></span></div>
+      <div id="graphScroll">
+        <div id="graphInspect">
+          <div id="graphThumb" hidden><img alt="所选节点的图像"></div>
+          <p id="graphDescription"></p>
+          <dl id="graphInfo"></dl>
+          <div id="graphProgress" hidden><span id="graphActivity"></span><strong id="graphUnits"></strong></div>
+          <div id="graphFiles"></div>
+          <button id="graphDetail" class="border">{{ icon('list-filter') }}查看步骤详情</button>
+          <button id="graphReplay" class="border">{{ icon('git-branch') }}<span>从此处重跑</span></button>
+          <button id="graphNext" class="border">{{ icon('arrow-right') }}<span>继续建模</span></button>
+        </div>
+        <form id="graphFields" novalidate>
+          <div data-panel="generate">
+            <label class="gField">生图位置<select data-setting="provider" id="gProvider"><option value="local">本机 CPU</option><option value="colab">Colab GPU · H3</option></select></label>
+            <label class="gField" id="gEngineRow">模型<select data-setting="engine"><option value="sdxl">SDXL</option><option value="sd15">SD 1.5</option></select></label>
+            <div class="gField"><label for="gPrompt">提示词</label><button class="plain" type="button" id="gExample">{{ icon('dice-5') }}示例</button></div>
+            <textarea id="gPrompt" data-setting="prompt" rows="4" maxlength="400" placeholder="描述主体、外形和材质"></textarea>
+            <label class="gTick"><input type="checkbox" data-setting="style">添加白底单物体提示词</label>
+            <label class="gField">采样步数<input id="gSteps" type="number" data-setting="steps" min="1" max="20"></label>
+            <label class="gField" id="gCfgRow">引导强度<input type="number" min="1" max="20" step="0.1" data-setting="cfg"></label>
+            <label class="gField">种子<input type="text" data-setting="seed" inputmode="numeric" maxlength="10" placeholder="随机"></label>
+            <label class="gField">候选数量<select data-setting="candidates" id="gCandidates">
+              <option value="1">1 张</option><option value="2">2 张</option><option value="3">3 张</option><option value="4">4 张</option>
+            </select></label>
+            <p id="gChoiceHint" class="gHint">生成多张后先选图，再从抠图节点继续。</p>
+            <label for="gNegative" class="gField">反向提示词</label>
+            <textarea id="gNegative" data-setting="negative" maxlength="400" rows="2" placeholder="可选"></textarea>
+          </div>
+          <div data-panel="source mesh">
+            <label id="gFileLabel" class="upload" tabindex="0">
+              <input type="file" id="gFile" hidden>
+              <img id="gImage" alt="" hidden>
+              <span>{{ icon('upload-cloud') }}<b id="gFileName">点击选择或拖入文件</b><small id="gFileHint"></small></span>
+            </label>
+            <button id="gMeshExample" type="button" class="border">{{ icon('wand-sparkles') }}载入破面圆环示例</button>
+            <button id="gImageExample" type="button" class="border">{{ icon('image') }}载入本地剪影示例</button>
+          </div>
+          <div data-panel="bound"><img id="gBoundImage" alt="复用的图像" hidden><p id="gBoundName"></p><p class="gHint">复用已发布的输入。原版文件不变，新结果另存为分支。</p></div>
+          <div data-panel="views hull">
+            <p class="gHint">使用正面、右侧和俯视图在本机重建。运行前可以校对三张图，也可载入阶梯孔座示例。</p>
+          </div>
+          <div data-panel="cutout">
+            <label class="gField" for="gFill">主体占比<output id="gFillValue"></output></label>
+            <input type="range" min="55" max="95" id="gFill" data-setting="fill" step="1">
+            <label class="gTick"><input type="checkbox" id="gReview" data-setting="review">抠图后暂停，手动检查蒙版</label>
+            <p class="gHint">保留透明通道。需要时在运行记录中编辑蒙版，确认后继续重建。</p>
+          </div>
+          <div data-panel="reconstruct">
+            <label class="gField">重建位置<select id="gCompute" data-setting="reconstruction"><option value="local">本机 CPU</option><option value="colab">Colab GPU · H3</option></select></label>
+            <p class="gHint" id="gComputeHint">先检查蒙版，继续时再选重建位置。</p>
+          </div>
+          <div data-panel="reconstruct views hull">
+            <label class="gField">网格分辨率<select id="gResolution" data-setting="resolution">
+              <option value="96">96 · 草稿</option><option value="128">128 · 标准</option><option value="192">192 · 精细</option><option value="256">256 · 高精度</option>
+            </select></label>
+            <p class="gHint" id="gResHint">更高分辨率需要更多时间和内存。</p>
+          </div>
+          <div data-panel="blender">
+            <p class="gHint">本机生成可编辑的 Blender 工程、GLB 模型和渲染图。需要毫米尺寸时可添加修整节点。</p>
+          </div>
+          <div data-panel="refine">
+            <label class="gField">成品尺寸（mm）<input type="number" min="1" max="2000" step="any" data-setting="mm" id="gMm"></label>
+            <label class="gField">尺寸基准<select data-setting="axis"><option value="max">最长边</option><option value="x">宽度 X</option><option value="y">深度 Y</option><option value="z">高度 Z</option></select></label>
+            <label class="gField">摆放方向<select data-setting="pose"><option value="upright">直立</option><option value="side">侧放</option><option value="back">背放</option><option value="invert">倒置</option></select></label>
+            <label class="gField">薄处阈值（mm）<input type="number" min=".01" max="2000" step="any" data-setting="wall" placeholder="不筛查"></label>
+            <label class="gTick"><input type="checkbox" data-setting="package">准备 3MF 与 STL</label>
+            <p class="gHint">建模后打开修整面板核对参数、选部件或补洞。确认后才另存修整版本，整个过程不连接打印机。</p>
+          </div>
+          <div id="gBuild">
+            <label class="gField">建模方式<select id="gMode" data-setting="mode">
+              <option value="image">仅生成参考图</option><option value="quick">快速轮廓</option><option value="tripo">TripoSR 重建</option>
+            </select></label>
+          </div>
+          <div id="gAfter"><label class="gTick"><input type="checkbox" id="gHandoff" data-setting="handoff">建模后手动修整</label></div>
+        </form>
+      </div>
+      <div class="gSubmit">
+        <p id="graphWarning" role="status" hidden></p><div id="graphEstimate"></div>
+        <button class="dark" id="graphRun">{{ icon('play') }}<span>运行工作流</span></button>
+      </div>
+    </div>
+  </div>
+</dialog>
+<dialog id="graphTemplates" aria-labelledby="graphTemplatesTitle">
+  <div class="heading"><h2 id="graphTemplatesTitle">我的工作流模板</h2><button class="plain close" aria-label="关闭模板">{{ icon('x') }}</button></div>
+  <p class="gHint">保存在此浏览器内。模板只包含路线、节点位置和设置。源文件和任务编号不会写入。</p>
+  <label class="gField" for="gTemplateName">模板名称</label>
+  <input type="text" id="gTemplateName" maxlength="48" placeholder="如 玩具草稿 · 手动检查">
+  <label class="gTick" id="gSaveTextRow"><input id="gSaveText" type="checkbox">同时保存提示词和反向提示词</label>
+  <div class="gSaveButtons">
+    <button type="button" class="dark" id="gSaveTemplate">{{ icon('bookmark') }}保存新模板</button>
+    <button type="button" class="border" id="gExportTemplate">{{ icon('download') }}导出 JSON</button>
+    <button type="button" class="border" id="gImportTemplate">{{ icon('upload') }}导入</button>
+    <input type="file" hidden accept=".json,application/json" id="gImportFile">
+  </div>
+  <p id="gTemplateStatus" role="status"></p>
+  <div id="gTemplateList"></div>
+</dialog>

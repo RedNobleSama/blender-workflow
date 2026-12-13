@@ -297,6 +297,12 @@ def create_app(runs: Path = RUNS):
             raise
         return jsonify(get_job(key)), 202
 
+    def layout_param():
+        values = request.form.getlist("canvas")
+        if len(values) > 1:
+            abort(400, "请只提交一份画布布局。")
+        return values[0] if values else None
+
     @app.post("/api/jobs")
     def create():
         def new_job():
@@ -331,7 +337,13 @@ def create_app(runs: Path = RUNS):
                     abort(413)
                 upload.stream.seek(0)
                 source, title = upload.stream, Path(upload.filename).name[:120]
-            return Job(opts, source, title, parent, root=runs)
+            try:
+                fill = int(f.get("fill", 85))
+            except ValueError:
+                abort(400, "主体占比应为 55 到 95 之间的整数。")
+            if "fill" in f and (len(f.getlist("fill")) != 1 or opts.mode not in ("quick", "tripo")):
+                abort(400, "只有抠图节点可以设置一个主体占比。")
+            return Job(opts, source, title, parent, root=runs, fill=fill, layout=layout_param())
 
         return enqueue(new_job)
 
@@ -353,8 +365,17 @@ def create_app(runs: Path = RUNS):
             f = request.form
             if (
                 set(f)
-                - {"start", "mode", "resolution", "reconstruction", "review", "fill", "candidate"}
-                or len(f.getlist("candidate")) > 1
+                - {
+                    "start",
+                    "mode",
+                    "resolution",
+                    "reconstruction",
+                    "review",
+                    "fill",
+                    "candidate",
+                    "canvas",
+                }
+                or any(len(f.getlist(k)) != 1 for k in f)
                 or set(request.files) - {"mask"}
                 or len(request.files.getlist("mask")) > 1
             ):
@@ -377,6 +398,7 @@ def create_app(runs: Path = RUNS):
                 mask=mask.stream if mask is not None else None,
                 fill=fill,
                 candidate=candidate,
+                layout=layout_param(),
             )
 
         return enqueue(from_previous)
@@ -415,7 +437,7 @@ def create_app(runs: Path = RUNS):
             request.args
             or set(request.files) != set(hull.NAMES)
             or any(len(request.files.getlist(name)) != 1 for name in hull.NAMES)
-            or set(request.form) - {"resolution", "name", "parent"}
+            or set(request.form) - {"resolution", "name", "parent", "canvas"}
             or any(len(request.form.getlist(k)) > 1 for k in request.form)
         ):
             abort(400, "请提供正面、右侧、俯视三张抠图和三视图参数。")
@@ -449,7 +471,12 @@ def create_app(runs: Path = RUNS):
                     abort(400, "请从已结束的三视图任务开始。")
             with analyze_lock:
                 return Job(
-                    Options(mode="hull", resolution=resolution), files, title, parent, root=runs
+                    Options(mode="hull", resolution=resolution),
+                    files,
+                    title,
+                    parent,
+                    root=runs,
+                    layout=layout_param(),
                 )
 
         return enqueue(from_views)

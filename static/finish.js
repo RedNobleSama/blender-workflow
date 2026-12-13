@@ -475,7 +475,21 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     try {
       const data = await request('/api/jobs/' + job.id + '/inspect');
       if (revision !== session) return;
-      start(data, saved);
+      const handoff = job.canvas?.handoff;
+      const defaults =
+        !saved && handoff && !diagnose
+          ? {
+              digest: data.digest,
+              keep: data.parts.map((p) => p.id),
+              ratio: 100,
+              mm: handoff.mm,
+              axis: handoff.axis,
+              pose: handoff.pose,
+              wall: handoff.wall,
+              package: handoff.package,
+            }
+          : null;
+      start(data, saved || defaults);
     } catch (e) {
       if (revision === session) $('#finishLoading').textContent = e.message;
       return;

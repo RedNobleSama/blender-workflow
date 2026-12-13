@@ -31,6 +31,7 @@ try {
     if (
       u.origin === origin &&
       (req.method() === 'GET' ||
+        (req.method() === 'POST' && u.pathname === '/api/jobs') ||
         u.pathname === '/api/reference/cutout' ||
         u.pathname === '/api/views/check' ||
         u.pathname === '/api/jobs/' + large + '/annotation' ||
@@ -427,6 +428,102 @@ try {
   await visible('#repairList input:enabled');
   assert(!(await get('#applyRepair').isChecked()));
   assert(await get('#package').isDisabled());
+  await page.keyboard.press('Escape');
+  // The canvas uses only local assets. Loading settings must never submit a job.
+  await page.goto(origin + '/?graph=penguin#' + large);
+  await visible('#graphDialog[open]');
+  assert.equal(await get('.gNode').count(), 5);
+  assert.match(await get('#gPrompt').inputValue(), /penguin/);
+  await click('#graphLive');
+  await visible('#graphTracker[data-state=done]');
+  await click('.gNode[data-key=blender] .gCard');
+  await click('#graphReplay');
+  await visible('#finisher[open] #finishBody');
+  assert.equal(Number(await get('#sizeMm').inputValue()), 80);
+  await page.keyboard.press('Escape');
+  await click('#editGraph');
+  await visible('#graphDialog[open]');
+  await get('#graphPreset').selectOption('text');
+  const card = (key) => '.gNode[data-key=' + key + '] .gCard';
+  await visible(card('generate'));
+  await get(card('generate')).focus();
+  const pos = async () =>
+    get('.gNode[data-key=generate]').evaluate((el) => new DOMMatrix(el.style.transform).f);
+  const initial = await pos();
+  await page.keyboard.press('Shift+ArrowDown');
+  assert.equal(await pos(), initial + 40);
+  await page.keyboard.press('Control+z');
+  assert.equal(await pos(), initial);
+  const port = await get('.gNode[data-key=cutout] [data-port=out]').boundingBox();
+  const blender = await get(card('blender')).boundingBox();
+  await page.mouse.move(port.x + port.width / 2, port.y + port.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(blender.x + blender.width / 2, blender.y + blender.height / 2, {
+    steps: 8,
+  });
+  await page.mouse.up();
+  assert.equal(await get('.gNode').count(), 3);
+  assert.equal(await get('#gMode').inputValue(), 'quick');
+  await click('#graphTripo');
+  await click(card('generate'));
+  await get('#gPrompt').fill('local text only');
+  await get('#gProvider').selectOption('colab');
+  await visible('#graphRun[data-cloud=true]');
+  assert.match(await get('#graphWarning').innerText(), /H3/);
+  await get('#gProvider').selectOption('local');
+  await click('#graphManage');
+  await get('#gTemplateName').fill('sample <text>');
+  const [download] = await Promise.all([page.waitForEvent('download'), click('#gExportTemplate')]);
+  const portable = JSON.parse(await readFile(await download.path(), 'utf8'));
+  assert.equal(portable.settings.prompt, '');
+  assert.equal(portable.name, 'sample <text>');
+  await click('#gSaveTemplate');
+  await click('#graphManage');
+  await get('#gImportFile').setInputFiles({
+    name: 'bad.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{"version":2}'),
+  });
+  await visible('#gTemplateStatus.issue');
+  await click('.gLoadChoice');
+  assert.equal(await get('#gPrompt').inputValue(), '');
+  assert(await get('#graphRun').isDisabled());
+  await get('#graphPreset').selectOption('review');
+  await click('#gImageExample');
+  await visible('#gImage');
+  await click(card('cutout'));
+  await get('#gFill').focus();
+  await page.keyboard.press('ArrowLeft');
+  await click('#graphFinish');
+  await get('#gMm').fill('76.5');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.querySelector('#graphPad').classList.contains('mini'));
+  const layout = await get('.gNode').evaluateAll((nodes) =>
+    nodes.map((n) => n.getBoundingClientRect().toJSON()),
+  );
+  assert.equal(layout.length, 5);
+  assert(
+    layout.every(
+      (a, i) =>
+        a.width >= 90 &&
+        a.left >= 0 &&
+        a.right <= 390 &&
+        layout
+          .slice(0, i)
+          .every(
+            (b) => a.left >= b.right || a.right <= b.left || a.top >= b.bottom || a.bottom <= b.top,
+          ),
+    ),
+  );
+  await click('#graphRun');
+  await visible('#graphTracker[data-state=review]');
+  await click(card('cutout'));
+  await click('#graphNext');
+  assert.equal(await get('#graphInput').inputValue(), 'matte');
+  await get('#gMode').selectOption('quick');
+  assert.equal(await get('.gNode').count(), 3);
+  await click(card('refine'));
+  assert.equal(await get('#gMm').inputValue(), '76.5');
   await page.keyboard.press('Escape');
   assert.deepEqual(errors, []);
 } finally {

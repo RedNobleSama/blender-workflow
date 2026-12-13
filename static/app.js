@@ -1,9 +1,11 @@
+import { createGraph } from './graph.js?v=16';
+import { defaults as graphDefaults } from './graph-model.mjs?v=16';
 import { createViewer } from './viewer.min.js?v=15';
 import { createSheet } from './sheet.js?v=14';
-import { createHull } from './hull.js?v=14';
-import { createFlow } from './flow.js?v=15';
+import { createHull } from './hull.js?v=16';
+import { createFlow } from './flow.js?v=16';
 import { createCandidates } from './candidates.js?v=14';
-import { createFinish } from './finish.js?v=15';
+import { createFinish } from './finish.js?v=16';
 import { createLibrary, versionTitle } from './library.js?v=15';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
@@ -69,6 +71,7 @@ let current = null,
   mode = 'tripo',
   parent = '',
   parentChoice = null,
+  referenceJob = null,
   viewInput = null,
   upload,
   uploadURL;
@@ -78,6 +81,7 @@ let viewer,
   compare = false,
   splitting = false,
   hasBambu = false,
+  localTools = {},
   viewsReady = false,
   viewsOnly = false,
   showTexture = true,
@@ -297,6 +301,7 @@ function switchMode(value) {
 }
 function reference(file, job, choice = null) {
   parentChoice = choice;
+  referenceJob = job;
   viewInput = job?.hull ? job : null;
   hull.describe(viewInput);
   if (uploadURL) URL.revokeObjectURL(uploadURL);
@@ -821,6 +826,7 @@ document.addEventListener('keydown', (e) => {
   )
     return;
   const key = e.key.toLowerCase();
+  if (key === 'e' && !document.fullscreenElement) return graph.open();
   if (key === '?' && !document.fullscreenElement) return $('#keys').click();
   if (innerWidth <= 800 && $('#workspace').getBoundingClientRect().bottom < 0) return;
   if (key === 'f') return $('#full').click();
@@ -944,6 +950,7 @@ function render(job) {
   if (activeFile !== preferred && (!pinned || !activeFile || !job.files.includes(activeFile)))
     display(preferred);
   gallery.render(job);
+  graph.follow(job);
 }
 function select(job, fill = true) {
   clearTimeout(pollTimer);
@@ -974,6 +981,7 @@ async function poll(id) {
 async function historyList(full = false) {
   const { jobs, installed, bambu } = await request('/api/jobs' + (full ? '?scope=history' : ''));
   hasBambu = !!bambu;
+  localTools = installed;
   const complete = Object.values(installed).every(Boolean);
   viewsReady = installed['三视图'] && installed.Blender && installed['IS-Net'];
   viewsOnly = viewsReady && !installed.TripoSR && !installed['Stable Diffusion'];
@@ -1021,6 +1029,57 @@ const library = createLibrary({
     toast('已套用输入和生成参数。重建默认在本机执行，确认后再生成。');
   },
 });
+function mainDraft() {
+  const fromFile = kind === 'upload';
+  const views = fromFile && !!viewInput;
+  const input = views ? 'views' : fromFile ? (parent ? 'reference' : 'image') : 'text';
+  const config = {
+    ...graphDefaults,
+    input,
+    mode: views ? 'hull' : mode,
+    resolution: views ? viewInput.options.resolution : Number($('#res').value),
+    review: !views && $('#review').checked,
+    reconstruction:
+      !views && mode === 'tripo' && !$('#review').checked ? $('#reconstruction').value : 'local',
+  };
+  if (!fromFile)
+    Object.assign(config, {
+      provider: kind === 'colab' ? 'colab' : 'local',
+      prompt: $('#prompt').value,
+      negative: $('#negative').value,
+      steps: Number($('#steps').value),
+      seed: $('#seed').value,
+      style: $('#style').checked,
+      engine: $('#engine').value,
+      cfg: Number($('#cfg').value) || 7,
+    });
+  const binding = fromFile ? { job: referenceJob, file: upload, choice: parentChoice } : {};
+  return { config, binding, positions: {}, name: '' };
+}
+const graph = createGraph({
+  current: () => current,
+  readMain: mainDraft,
+  availability: () => localTools,
+  select,
+  flow,
+  finish,
+  hull,
+  request,
+  makeLink,
+  fileURL,
+  toast,
+  pick: () => gallery.picked(),
+  view: (file) => {
+    if (current?.candidates && file === 'source.png') return gallery.overview();
+    pinned = true;
+    display(file);
+  },
+  example: (last) => {
+    let text = examples[exampleIndex++ % examples.length];
+    if (last === text) text = examples[exampleIndex++ % examples.length];
+    return text;
+  },
+});
 $$('.close').forEach((b) => (b.onclick = () => b.closest('dialog').close()));
 $$('dialog').forEach(
   (d) =>
@@ -1060,6 +1119,14 @@ async function start() {
     flow.draft(kind, mode, false);
     display('');
     $$('#tabs button').forEach((b) => (b.disabled = true));
+  }
+  const graphPreset = new URLSearchParams(location.search).get('graph');
+  if (graphPreset === '1' || graphPreset === 'penguin') {
+    const url = new URL(location.href);
+    url.searchParams.delete('graph');
+    history.replaceState(null, '', url);
+    graph.open('draft', graphPreset);
+    return;
   }
   if (new URLSearchParams(location.search).get('repair') === '1') {
     const url = new URL(location.href);

@@ -93,14 +93,20 @@ def test_version_workflow(tmp_path, monkeypatch):
                 check=False,
                 capture_output=True,
                 text=True,
-                timeout=105,
+                timeout=150,
             )
             assert run.returncode == 0, run.stdout + run.stderr
         finally:
             local.shutdown()
             thread.join(timeout=5)
     folders = [p for p in tmp_path.iterdir() if p.is_dir()]
-    assert len(folders) == 9
+    assert len(folders) == 10
+    from_canvas = [job for folder in folders if (job := workflow.read_job(folder)).get("canvas")]
+    assert len(from_canvas) == 1
+    saved = from_canvas[0]
+    assert saved["status"] == "review" and saved["fill"] == 84
+    assert saved["files"] == ["source.png", "cutout.png"]
+    assert saved["canvas"]["handoff"]["mm"] == 76.5
     jobs.submit_image_job.assert_called_once()
     recovered = next(
         folder

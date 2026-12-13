@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 
-from . import candidates, hull, library
+from . import candidates, canvas, hull, library
 from .workflow import FINISH_MEDIA, ID_RE, MEDIA, STAGES, read_job
 
 FORMAT = "forma-history-v1"
@@ -79,6 +79,12 @@ def _validate(job, key):
         or len(set(names)) != len(names)
     ):
         raise ValueError(f"任务记录或文件列表异常，{key}。")
+    if "canvas" in job:
+        canvas.parse(
+            json.dumps(job["canvas"], ensure_ascii=False),
+            [*reused, *steps],
+            handoff="blender" in steps and job["options"]["mode"] != "finish",
+        )
     if job["options"]["mode"] == "hull":
         info = job.get("hull")
         if (

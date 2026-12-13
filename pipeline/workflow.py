@@ -15,7 +15,19 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import audit, candidates, colab, finish, hull, printing, progress, recovery, texture, worker
+from . import (
+    audit,
+    candidates,
+    canvas,
+    colab,
+    finish,
+    hull,
+    printing,
+    progress,
+    recovery,
+    texture,
+    worker,
+)
 from .checkpoints import restore
 from .mesh_input import import_mesh
 from .prepare import EXCLUDE, ROOT, SEGMENTER, STYLE, TRANSLATOR, cutout, english, save_input
@@ -231,6 +243,7 @@ class Job:
         finish_opts=None,
         candidate=None,
         receipt=None,
+        layout=None,
     ):
         if previous is not None:
             if (
@@ -248,7 +261,7 @@ class Job:
             raise ValueError("请指定原任务。")
         if receipt is not None and (previous is None or resume_from != "retrieve"):
             raise ValueError("只能从已有任务取回结果。")
-        if not 55 <= fill <= 95:
+        if type(fill) is not int or not 55 <= fill <= 95:
             raise ValueError("主体占比应在 55% 到 95% 之间。")
         if finish_opts is not None:
             if previous is None or resume_from != "finish" or opts != Options(mode="finish"):
@@ -326,6 +339,10 @@ class Job:
             # Only the original selection is allowed to choose an input filename.
             if previous and previous.get("choice") and "choice" not in info:
                 info["choice"] = previous["choice"].copy()
+            if layout is not None:
+                info["canvas"] = canvas.parse(
+                    layout, [*info["reused"], *info["stages"]], handoff="blender" in info["stages"]
+                )
             self.log.touch()
             self.data = {
                 "id": stamp,
@@ -411,6 +428,7 @@ class Job:
         mask=None,
         fill=None,
         candidate=None,
+        layout=None,
     ):
         original = previous["options"]
         if start == "blender" and mode != "quick":
@@ -446,6 +464,7 @@ class Job:
             mask=mask,
             candidate=candidate,
             fill=previous.get("fill", 85) if fill is None else fill,
+            layout=layout,
         )
 
     def restore_views(self, previous, info):

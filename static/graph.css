@@ -1,0 +1,1293 @@
+/* Editable flow and its immutable execution record. */
+#editGraph {
+  color: var(--cyan);
+  gap: 5px;
+  padding: 3px 7px;
+  background: #153340;
+  border-radius: 5px;
+  border: 1px solid #244d5b;
+  font-size: 12px;
+}
+#editGraph:hover {
+  background: #195261;
+}
+#editGraph .icon {
+  width: 15px;
+  height: 15px;
+}
+#graphDialog {
+  width: min(1470px, calc(100vw - 56px));
+  height: min(888px, calc(100dvh - 56px));
+  max-height: 100dvh;
+  background: #0d1524;
+  padding: 0;
+  overflow: hidden;
+  border-color: #344761;
+}
+#graphDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.gHeader,
+#graphTracker,
+#graphPalette,
+.gSwitch,
+.gPanelTitle,
+.gField,
+.gTick,
+#graphTools,
+.gFoot,
+.gNodeTop,
+.gNodeBody,
+.gNodeFoot,
+.gTemplateRow,
+.gSaveButtons {
+  display: flex;
+  align-items: center;
+}
+.gHeader {
+  min-height: 68px;
+  gap: 14px;
+  padding: 0 20px 0 25px;
+  background: linear-gradient(108deg, #10283a 0, #101b2d 26%, #101729 74%, #171b32);
+  border-bottom: 1px solid var(--stroke);
+}
+#graphTitle {
+  gap: 10px;
+  letter-spacing: 1px;
+  margin-right: 10px;
+  white-space: nowrap;
+}
+#graphTitle .icon {
+  color: var(--cyan);
+  width: 21px;
+  height: 21px;
+}
+.gSpacer {
+  flex: 1;
+}
+.gHeader .plain,
+.gHeader .border {
+  font-size: 13px;
+}
+.gHeader .border {
+  height: 35px;
+}
+.gHeader .close {
+  height: 32px;
+  width: 32px;
+}
+.gSwitch {
+  gap: 3px;
+  padding: 3px;
+  background: #080f1c;
+  border: 1px solid #2b3b54;
+  border-radius: 8px;
+}
+.gSwitch button {
+  padding: 0 15px;
+  min-height: 30px;
+  border-radius: 5px;
+  color: #a5b7d2;
+  gap: 6px;
+  font-size: 13px;
+}
+.gSwitch .icon {
+  width: 15px;
+  height: 15px;
+}
+.gSwitch button[aria-pressed='true'] {
+  color: var(--cyan);
+  background: #143942;
+  box-shadow: inset 0 0 0 1px #23646a;
+}
+#graphBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 318px;
+  min-height: 0;
+  flex: 1;
+}
+.gBoard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+#graphTracker,
+#graphPalette {
+  min-height: 58px;
+  background: #0e1829;
+  border-bottom: 1px solid #253449;
+  gap: 10px;
+  padding: 0 21px;
+  flex: none;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  font-size: 13px;
+}
+#graphPalette label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dim);
+  font-size: 12px;
+}
+#graphPalette select,
+#graphPalette button {
+  height: 32px;
+  border-radius: 6px;
+  font-size: 12px;
+  flex: none;
+}
+#graphPalette select {
+  width: 122px;
+}
+#graphPalette #graphPreset {
+  width: 132px;
+  color: var(--cyan);
+  border-color: #2f5765;
+  background-color: #0f2636;
+}
+.gSep,
+#graphTools i {
+  width: 1px;
+  height: 17px;
+  background: #2e3e53;
+  flex: none;
+}
+.gSep {
+  margin: 0 4px;
+}
+#graphPalette button[data-insert] {
+  cursor: pointer;
+  padding: 0 10px;
+  gap: 6px;
+  color: #a9bcd4;
+  border: 1px solid #32425b;
+  background: #172238;
+}
+#graphPalette button[data-insert]::after {
+  content: '+';
+  font: 16px var(--mono);
+  opacity: 0.84;
+}
+#graphPalette button[data-insert][aria-pressed='true'] {
+  background: #112a34;
+  color: #83ebe3;
+  border-color: #2c5865;
+}
+#graphPalette button[data-insert][aria-pressed='true']::after {
+  content: '−';
+}
+#graphPalette button[data-insert]:hover:not(:disabled),
+#graphPalette button.drop {
+  color: #fff;
+  border-color: var(--cyan);
+}
+#graphPalette button .icon {
+  width: 14px;
+}
+#graphUndo {
+  margin-left: auto;
+}
+#graphTracker .meter {
+  flex: 1;
+  min-width: 40px;
+}
+#graphState,
+#graphPercent {
+  color: var(--mint);
+}
+#graphTracker:is([data-state='cancelled'], [data-state='failed']) :is(#graphState, #graphPercent) {
+  color: var(--warn);
+}
+#graphTracker[data-state='review'] #graphState {
+  color: var(--violet);
+}
+#graphCount,
+#graphPercent {
+  font: 12px var(--mono);
+}
+#graphCount {
+  color: var(--dim);
+}
+#graphStop {
+  height: 30px;
+  font-size: 12px;
+  margin-left: 6px;
+}
+#graphPad {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  min-height: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  outline: 0;
+  background-image: radial-gradient(circle, #2f445fbe 1px, transparent 1.3px);
+  background-color: #080f1b;
+}
+#graphPad::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  content: '';
+  background:
+    radial-gradient(ellipse at 47% 47%, #174d5f42, transparent 62%),
+    radial-gradient(ellipse at 0 0, #2518503d, transparent 60%),
+    linear-gradient(0deg, #070e1b80, transparent 25%, transparent 75%, #070e1b48);
+}
+#graphPad.moving,
+#graphPad.moving * {
+  cursor: grabbing;
+}
+#graphPad.wiring,
+#graphPad.wiring * {
+  cursor: crosshair;
+}
+#graphWorld {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  width: 1px;
+  height: 1px;
+}
+#graphWires,
+#graphBlocks {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+#graphWires {
+  pointer-events: none;
+}
+#graphWires path {
+  fill: none;
+  stroke: #5d839d;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+#graphWires path + path {
+  stroke: #6bc5d3;
+  opacity: 0.7;
+  stroke-width: 1.5;
+}
+#graphWires polygon {
+  fill: #8edbe4;
+}
+#graphWires :is([data-state='done'], [data-state='reused']) path + path {
+  stroke: var(--mint);
+}
+#graphWires [data-state='running'] path + path,
+#graphWires path.connecting {
+  stroke: var(--cyan);
+  stroke-width: 3;
+  stroke-dasharray: 6 9;
+  animation: gDash 0.62s linear infinite;
+}
+@keyframes gDash {
+  to {
+    stroke-dashoffset: -30;
+  }
+}
+:is(.gNode, #graphInspector) {
+  --ink: #4df0ed;
+}
+:is(.gNode, #graphInspector)[data-color='orange'] {
+  --ink: #ffb269;
+}
+:is(.gNode, #graphInspector)[data-color='purple'] {
+  --ink: #bb9aff;
+}
+:is(.gNode, #graphInspector)[data-color='mint'] {
+  --ink: #54edb4;
+}
+:is(.gNode, #graphInspector)[data-color='blue'] {
+  --ink: #71aeff;
+}
+.gNode {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 214px;
+  height: 146px;
+  cursor: grab;
+}
+.gNode.picked {
+  z-index: 2;
+}
+.gNode.moving {
+  z-index: 4;
+}
+.gCard {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  gap: 0;
+  white-space: normal;
+  text-align: left;
+  cursor: inherit;
+  background: linear-gradient(130deg, color-mix(in srgb, var(--ink) 10%, #111c30), #111b2e 62%);
+  border: 1px solid color-mix(in srgb, var(--ink) 31%, #24334b);
+  border-radius: 12px;
+  box-shadow:
+    0 10px 18px #01071455,
+    inset 0 1px #ffffff08;
+  overflow: hidden;
+}
+.gCard:active:not(:disabled) {
+  transform: none;
+}
+.gCard:hover,
+.gNode.drop .gCard {
+  border-color: var(--ink);
+}
+.gNode.picked .gCard,
+.gNode.drop .gCard {
+  border-color: var(--ink);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--ink) 13%, transparent),
+    0 6px 30px #02091290;
+}
+.gCard:focus-visible {
+  outline: 2px dashed var(--ink);
+  outline-offset: 5px;
+}
+.gNodeTop {
+  flex: none;
+  height: 47px;
+  padding: 0 14px;
+  gap: 9px;
+  border-bottom: 1px solid #3b506361;
+}
+.gSymbol {
+  width: 26px;
+  height: 26px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 12%, #0b1726);
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+}
+.gSymbol .icon {
+  width: 16px;
+  height: 16px;
+}
+.gNodeTop b {
+  font-size: 14px;
+  letter-spacing: 0.25px;
+  font-weight: 600;
+  color: #ecf6ff;
+}
+.gNumber {
+  font: 11px var(--mono);
+  color: var(--ink);
+  opacity: 0.86;
+  margin-left: auto;
+}
+.gNodeBody {
+  padding: 9px 15px 8px;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+.gNodeText {
+  display: block;
+  min-width: 0;
+  flex: 1;
+}
+.gNodeText strong,
+.gNodeText small,
+.gFoot span,
+#graphKind,
+.gNodeFoot span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gNodeText strong {
+  font-weight: 500;
+  font-size: 13px;
+  color: #e2efff;
+}
+.gNodeText small {
+  font-size: 11.5px;
+  color: #a1b5cf;
+  margin-top: 4px;
+}
+.gShot {
+  width: 43px;
+  height: 43px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: #273648;
+  flex: none;
+}
+.gNodeFoot {
+  font-size: 11px;
+  color: #a4bbd5;
+  min-height: 31px;
+  padding: 0 15px;
+  gap: 7px;
+  white-space: nowrap;
+  background: #070e1e52;
+}
+.gNodeFoot i {
+  height: 6px;
+  width: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.gNodeFoot small {
+  margin-left: auto;
+  color: #9bafc7;
+  font: 11px var(--mono);
+  flex: none;
+}
+.gNode[data-state='running'] .gNodeFoot {
+  color: var(--cyan);
+}
+.gNode:is([data-state='done'], [data-state='reused']) .gNodeFoot {
+  color: var(--mint);
+}
+.gNode:is([data-state='paused'], [data-state='manual']) .gNodeFoot {
+  color: #ccb7ff;
+}
+.gNode:is([data-state='failed'], [data-state='cancelled']) .gNodeFoot {
+  color: var(--warn);
+}
+.gNodeTrack {
+  flex: none;
+  height: 3px;
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+.gNodeTrack i {
+  display: block;
+  height: 3px;
+  width: var(--done);
+  background: var(--mint);
+}
+.gNode[data-state='running'] .gNodeTrack i {
+  background: var(--cyan);
+}
+.gNode.indeterminate .gNodeTrack i {
+  width: 36%;
+  animation: gBusy 1.15s infinite linear;
+}
+@keyframes gBusy {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(280%);
+  }
+}
+.gPort {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  cursor: crosshair;
+}
+.gPort::before {
+  content: '';
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: #0b1524;
+  box-shadow: 0 0 0 2px #0b1524;
+}
+.gPort[data-port='out']::before {
+  background: var(--ink);
+}
+.gPort[data-side='r'] {
+  top: 50%;
+  left: 100%;
+}
+.gPort[data-side='l'] {
+  top: 50%;
+  left: 0;
+}
+.gPort[data-side='t'] {
+  top: 0;
+  left: 50%;
+}
+.gPort[data-side='b'] {
+  top: 100%;
+  left: 50%;
+}
+#graphDialog[data-mode='live'] .gPort {
+  cursor: inherit;
+}
+.gPort:hover::before {
+  box-shadow: 0 0 0 4px #3dfdf946;
+  scale: 1.22;
+}
+#graphTools,
+#graphMap,
+#graphBubble {
+  position: absolute;
+  z-index: 6;
+  border-radius: 9px;
+  background: #101c30f2;
+  border: 1px solid #314763;
+  box-shadow: 0 5px 16px #02071461;
+}
+#graphTools {
+  bottom: 17px;
+  left: 18px;
+  padding: 4px;
+  gap: 1px;
+  cursor: default;
+}
+#graphTools button {
+  padding: 0 8px;
+  gap: 4px;
+  height: 29px;
+  border-radius: 5px;
+  color: #bed1eb;
+  font-size: 12px;
+}
+#graphTools button:hover {
+  color: var(--cyan);
+  background: #193244;
+}
+#graphTools button .icon {
+  width: 15px;
+  height: 15px;
+}
+#graphZoom {
+  min-width: 51px;
+  font: 12px var(--mono);
+}
+#graphMap {
+  right: 18px;
+  bottom: 17px;
+  width: 126px;
+  height: 70px;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.82;
+}
+#graphMap rect {
+  fill: #59728f;
+}
+#graphMap rect.active {
+  fill: var(--cyan);
+}
+#graphMap rect.viewport {
+  fill: #63c7d421;
+  stroke: #88e9e5;
+  stroke-width: 1;
+}
+#graphBubble {
+  max-width: 92%;
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  color: #b4f9ed;
+  pointer-events: none;
+  padding: 8px 14px;
+  line-height: 1.7;
+  font-size: 12px;
+}
+.gFoot {
+  justify-content: space-between;
+  color: var(--low);
+  border-top: 1px solid var(--stroke);
+  padding: 0 20px;
+  min-height: 40px;
+  font-size: 12px;
+  gap: 18px;
+}
+#graphName {
+  color: #c6d5e7;
+  flex: 1;
+}
+
+#graphInspector {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid #2a3a50;
+  background: linear-gradient(160deg, #121f34, #0e1627 72%);
+}
+.gPanelTitle {
+  padding: 0 19px;
+  min-height: 58px;
+  gap: 10px;
+  border-bottom: 1px solid #26354c;
+}
+#graphStep {
+  font: 12px var(--mono);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--ink) 38%, transparent);
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
+  border-radius: 5px;
+  padding: 5px 6px;
+}
+#graphSelected {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#graphKind {
+  font-size: 12px;
+  text-align: right;
+  color: #a3bad8;
+  margin-left: auto;
+}
+#graphScroll {
+  flex: 1;
+  min-height: 0;
+  padding: 15px 19px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#graphFields,
+#graphTemplates,
+#graphInspect {
+  font-size: 13px;
+}
+.gField,
+.gTick {
+  gap: 8px;
+  min-height: 32px;
+  margin: 7px 0;
+}
+.gField {
+  justify-content: space-between;
+}
+#graphFields :is(select, input[type='number'], input[type='text']),
+#gTemplateName {
+  width: 144px;
+  height: 35px;
+  font-size: 13px;
+  border-radius: 6px;
+  color: #deecff;
+  background-color: #0b1424;
+}
+#graphFields input[type='text'],
+#gTemplateName {
+  border: 1px solid #2d415c;
+  padding: 6px 11px;
+}
+#graphFields textarea {
+  font-size: 13px;
+  background: #081322;
+  line-height: 1.6;
+  min-height: 60px;
+}
+#graphFields textarea:focus {
+  border-color: #3b92a5;
+}
+#graphFields :is(input[type='range'], .border),
+#gTemplateName,
+#graphInspect .border {
+  width: 100%;
+}
+.gField output,
+.gField button {
+  color: var(--cyan);
+  font-size: 12px;
+}
+.gTick {
+  color: #c6d7ed;
+  cursor: pointer;
+}
+.gTick input {
+  accent-color: var(--cyan);
+  height: 15px;
+  width: 15px;
+  cursor: pointer;
+}
+#graphFields input[type='range'] {
+  accent-color: var(--cyan);
+}
+.gHint,
+#graphDescription,
+#gBoundName,
+#gTemplateStatus,
+.gEmpty {
+  line-height: 1.8;
+  color: #a0b4cc;
+  font-size: 12px;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+#graphDescription {
+  margin-top: 4px;
+}
+#graphInspector .gHint {
+  padding: 9px 11px;
+  border: 1px solid #243c55;
+  background: #0c1b2e;
+  border-radius: 6px;
+}
+#gBuild {
+  margin-top: 16px;
+  border-top: 1px solid #293b53;
+  padding-top: 8px;
+}
+#gFileLabel {
+  height: auto;
+  min-height: 140px;
+  padding: 12px;
+  display: flex;
+  gap: 8px;
+  flex-direction: column;
+  overflow: hidden;
+}
+#gFileLabel span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+#gFileName {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+#gFileLabel small {
+  font-size: 11px;
+  color: var(--dim);
+}
+#gFileLabel .icon {
+  margin: 0;
+  color: var(--cyan);
+}
+#gFileLabel:has(img:not([hidden])) .icon {
+  display: none;
+}
+#gImage {
+  max-height: 135px;
+  max-width: 100%;
+  object-fit: contain;
+}
+#gImageExample,
+#gMeshExample {
+  margin-top: 10px;
+}
+#gBoundImage,
+#graphThumb img {
+  display: block;
+  width: 100%;
+  height: 145px;
+  object-fit: contain;
+  background: #0b1422;
+  border: 1px solid #253b57;
+  border-radius: 8px;
+}
+#graphThumb {
+  margin-bottom: 12px;
+}
+#graphInfo {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 9px 14px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+#graphInfo dt {
+  color: var(--dim);
+}
+#graphInfo dd {
+  text-align: right;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#graphProgress {
+  background: #0d2a38;
+  color: var(--cyan);
+  border-radius: 6px;
+  padding: 10px;
+  margin-top: 12px;
+  font-size: 12px;
+}
+#graphProgress strong {
+  display: block;
+  font: 12px var(--mono);
+  margin-top: 5px;
+}
+#graphFiles {
+  display: grid;
+  margin-top: 12px;
+}
+#graphFiles a {
+  justify-content: flex-start;
+  border-top: 1px solid #243448;
+  padding: 8px 2px;
+  font: 12px var(--mono);
+  color: #b2c7db;
+}
+#graphFiles a:hover,
+#graphNext {
+  color: var(--cyan);
+}
+#graphFiles a .icon {
+  width: 14px;
+  height: 14px;
+}
+#graphInspect .border {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.gSubmit {
+  border-top: 1px solid #2b3d57;
+  background: #0c1626;
+  padding: 13px 19px 18px;
+}
+#graphEstimate {
+  font-size: 12px;
+  color: var(--dim);
+  margin-bottom: 9px;
+}
+#graphRun {
+  width: 100%;
+  height: 43px;
+  font-size: 14px;
+}
+#graphWarning {
+  font-size: 12px;
+  color: #b3dbff;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 90px;
+  overflow: auto;
+  margin: 0 0 8px;
+}
+#graphWarning.issue,
+#gTemplateStatus.issue {
+  color: #ffc095;
+}
+#graphRun[data-cloud='true'] {
+  background: linear-gradient(100deg, #ceb4ff, #8ac9ff);
+}
+#graphTemplates {
+  width: min(485px, calc(100vw - 24px));
+  max-height: calc(100dvh - 28px);
+}
+#graphTemplates h2 {
+  font-size: 17px;
+}
+#graphTemplates .heading {
+  margin-bottom: 10px;
+}
+.gSaveButtons {
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.gSaveButtons button {
+  padding-inline: 12px;
+  flex: auto;
+}
+#gTemplateList {
+  max-height: min(31vh, 310px);
+  overflow: auto;
+}
+.gTemplateRow {
+  gap: 12px;
+  border-top: 1px solid #2b3b53;
+}
+.gLoadChoice {
+  padding: 11px 0;
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  justify-content: stretch;
+  text-align: left;
+  gap: 3px;
+}
+.gLoadChoice:hover {
+  color: var(--cyan);
+}
+.gLoadChoice b,
+.gLoadChoice small {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gLoadChoice small {
+  color: #95adc5;
+  font-size: 11px;
+}
+.gTemplateRow .plain {
+  color: #ffb297;
+  font-size: 12px;
+}
+@media (max-width: 1190px) {
+  #graphDialog {
+    width: calc(100vw - 26px);
+    height: calc(100dvh - 30px);
+  }
+  #graphBody {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+  #graphPalette {
+    padding: 0 12px;
+    gap: 7px;
+  }
+  #graphPalette button[data-insert] {
+    padding-inline: 7px;
+  }
+  #graphPalette label {
+    font-size: 0;
+    gap: 0;
+  }
+  #graphPalette select {
+    width: 106px;
+  }
+  #graphPalette #graphPreset {
+    width: 112px;
+  }
+  #graphInspector :is(.gPanelTitle, .gSubmit, #graphScroll) {
+    padding-inline: 15px;
+  }
+  #graphHelp {
+    font-size: 11px;
+  }
+  #editGraph {
+    padding-inline: 5px;
+  }
+  .flowTop {
+    gap: 10px;
+  }
+}
+@media (max-width: 1050px) {
+  #graphPalette .icon:not(#graphUndo .icon),
+  #graphPalette .gSep {
+    display: none;
+  }
+  #graphMap {
+    display: none;
+  }
+  #graphMain span {
+    display: none;
+  }
+  #graphHelp {
+    max-width: 65%;
+  }
+  #graphPalette button[data-insert] {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 920px) and (min-width: 801px) {
+  #editGraph span {
+    display: none;
+  }
+  #graphPalette #graphPreset {
+    width: 88px;
+  }
+}
+@media (max-width: 800px) {
+  #graphDialog {
+    width: 100vw;
+    height: 100dvh;
+    border: none;
+    border-radius: 0;
+  }
+  .gHeader {
+    padding: 0 14px;
+    gap: 9px;
+    min-height: 56px;
+  }
+  #graphTitle {
+    font-size: 16px;
+    gap: 6px;
+    margin-right: 2px;
+  }
+  .gHeader #graphManage span,
+  .gSwitch .icon {
+    display: none;
+  }
+  #graphManage {
+    padding: 0 8px;
+  }
+  #graphBody {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(240px, 47%) minmax(0, 1fr);
+  }
+  .gFoot {
+    display: none;
+  }
+  #graphPalette,
+  #graphTracker {
+    min-height: 45px;
+  }
+  #graphTools {
+    bottom: 8px;
+    left: 10px;
+    padding: 1px;
+  }
+  #graphTools button {
+    font-size: 11px;
+    padding: 0 6px;
+    height: 27px;
+  }
+  #graphTools button .icon {
+    width: 13px;
+  }
+  #graphTools #graphZoom {
+    min-width: 42px;
+  }
+  #graphInspector {
+    border-left: none;
+    border-top: 1px solid #2d405a;
+  }
+  .gPanelTitle {
+    min-height: 44px;
+  }
+  #graphScroll {
+    padding: 8px 15px;
+  }
+  #graphFields :is(select, input[type='number'], input[type='text']) {
+    width: 52%;
+  }
+  .gField,
+  .gTick {
+    min-height: 28px;
+    margin: 5px 0;
+  }
+  .gSubmit {
+    padding: 10px 14px;
+    display: grid;
+    grid-template-columns: 1fr minmax(145px, 52%);
+    gap: 5px 10px;
+    align-items: center;
+  }
+  #graphWarning {
+    grid-column: 1 / -1;
+    margin: 0;
+    max-height: 58px;
+  }
+  #graphRun {
+    height: 39px;
+    font-size: 13px;
+  }
+  #graphEstimate {
+    margin: 0;
+    font-size: 11px;
+  }
+}
+@media (max-width: 550px) {
+  #graphTitle .icon,
+  #graphArrange span {
+    display: none;
+  }
+  .gHeader {
+    min-height: 50px;
+    padding-inline: 10px;
+    gap: 6px;
+  }
+  .gSwitch button {
+    font-size: 12px;
+    min-height: 27px;
+    padding-inline: 9px;
+  }
+  #graphTitle {
+    font-size: 14px;
+  }
+  #graphMain,
+  #graphManage,
+  .gHeader .close {
+    width: 30px;
+    height: 30px;
+    padding: 3px;
+  }
+  #graphPalette {
+    gap: 5px;
+    padding-inline: 8px;
+  }
+  #graphPalette select,
+  #graphPalette #graphPreset {
+    width: 90px;
+    padding: 0 22px 0 7px;
+    font-size: 11px;
+    background-position: right 4px center;
+  }
+  #graphPalette button[data-insert] {
+    padding-inline: 5px;
+    gap: 2px;
+    font-size: 11px;
+  }
+  #graphPalette button[data-insert]::after {
+    font-size: 12px;
+  }
+  #graphUndo {
+    padding: 3px;
+  }
+  #graphTracker {
+    padding-inline: 11px;
+    gap: 6px;
+  }
+  #graphCount {
+    display: none;
+  }
+  #graphBubble {
+    width: max-content;
+    top: 6px;
+    padding: 6px 8px;
+  }
+  #editGraph span {
+    display: none;
+  }
+  #editGraph {
+    padding: 2px 4px;
+  }
+  .flowTop {
+    gap: 7px;
+  }
+  #flowDetails {
+    padding-left: 6px;
+  }
+  #foldFlow {
+    margin-left: -6px;
+  }
+}
+@media (max-width: 378px) {
+  .gSwitch button {
+    padding-inline: 5px;
+  }
+  #graphTitle {
+    letter-spacing: 0;
+  }
+  .gHeader {
+    gap: 4px;
+    padding-inline: 7px;
+  }
+  #graphMain {
+    display: none;
+  }
+  #graphTemplates {
+    padding: 15px;
+  }
+  #graphPalette select,
+  #graphPalette #graphPreset {
+    width: 85px;
+  }
+  #graphPalette button[data-insert] {
+    padding-inline: 4px;
+  }
+  #graphEstimate {
+    font-size: 10px;
+  }
+}
+@media (max-height: 570px) and (max-width: 800px) {
+  #graphBody {
+    grid-template-columns: minmax(0, 1fr) min(45vw, 310px);
+    grid-template-rows: 1fr;
+  }
+  .gPanelTitle {
+    min-height: 36px;
+  }
+  .gSubmit {
+    display: block;
+    padding: 5px 10px;
+  }
+  #graphEstimate {
+    display: none;
+  }
+  #graphRun {
+    height: 30px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #graphWires [data-state='running'] path + path,
+  #graphWires path.connecting,
+  .gNode.indeterminate .gNodeTrack i {
+    animation: none;
+  }
+}
+
+#graphPad.overview .gNodeBody,
+#graphPad.overview .gNodeFoot small,
+#graphPad.overview .gNumber {
+  display: none;
+}
+#graphPad.overview .gNodeTop {
+  height: auto;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px;
+}
+#graphPad.overview .gNodeTop b {
+  font-size: 22px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+#graphPad.overview .gSymbol {
+  width: 36px;
+  height: 36px;
+}
+#graphPad.overview .gSymbol .icon {
+  width: 25px;
+  height: 25px;
+}
+#graphPad.overview .gNodeFoot {
+  font-size: 18px;
+  min-height: 40px;
+  justify-content: center;
+}
+#graphPad.overview .gPort::before {
+  width: 15px;
+  height: 15px;
+}
+#graphPad.overview .gNodeTrack,
+#graphPad.overview .gNodeTrack i {
+  height: 5px;
+}
+#graphPad.overview #graphWires path {
+  stroke-width: 3;
+}
+#graphPad.mini .gNodeTop b {
+  font-size: 27px;
+  letter-spacing: 0;
+}
+#graphPad.mini .gSymbol {
+  width: 44px;
+  height: 44px;
+}
+#graphPad.mini .gSymbol .icon {
+  width: 34px;
+  height: 34px;
+}
+#graphPad.mini .gNodeFoot {
+  font-size: 23px;
+  min-height: 46px;
+  line-height: 1.35;
+}
+#graphPad.mini .gPort::before {
+  width: 18px;
+  height: 18px;
+  border-width: 3px;
+}
+#graphPad.mini .gNode.picked .gCard {
+  border-width: 4px;
+}
+#graphPad.mini #graphWires path {
+  stroke-width: 4;
+}

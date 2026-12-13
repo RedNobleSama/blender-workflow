@@ -455,6 +455,9 @@ export function createFlow({
     const form = new FormData();
     for (const [k, v] of Object.entries(values)) form.set(k, String(v));
     if (mask) form.set('mask', mask, 'mask.png');
+    // Carry the unconfirmed finishing defaults through the mask review dialog.
+    if (job.id === key && job.status === 'review' && job.canvas?.handoff)
+      form.set('canvas', JSON.stringify({ ...job.canvas, positions: {} }));
     return createVersion(key, 'continue', form);
   }
   async function createVersion(key, kind, data) {
@@ -921,5 +924,19 @@ export function createFlow({
     $('#foldFlow').title = label;
     $('#foldFlow').setAttribute('aria-label', label);
   };
-  return { render, draft, highlight };
+  return { render, draft, highlight, open, stop };
 }
+
+// Shared by the compact task strip and the editable canvas.
+export const stageInfo = {
+  titles,
+  icons,
+  output,
+  descriptions,
+  states,
+  route,
+  nodeState,
+  stageName,
+  timing,
+  counter,
+};

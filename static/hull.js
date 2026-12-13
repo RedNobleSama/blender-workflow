@@ -174,11 +174,14 @@ export function createHull({ request, select, fileURL, toast }) {
     s.posting = s.busy = true;
     update(s, '正在新建本机任务…');
     try {
-      const result = await request('/api/views', form(s));
+      const data = form(s);
+      if (s.layout) data.set('canvas', JSON.stringify(s.layout));
+      const result = await request('/api/views', data);
       if (!live(s)) return;
       s.posting = false;
       dialog.close();
       select(result);
+      s.after?.(result);
       if (innerWidth <= 800) $('article').scrollIntoView({ block: 'start' });
     } catch (e) {
       if (!live(s)) return;
@@ -195,7 +198,7 @@ export function createHull({ request, select, fileURL, toast }) {
     session = null;
     for (const img of dialog.querySelectorAll('img')) img.removeAttribute('src');
   });
-  function open(job = null) {
+  function open(job = null, graph = null) {
     if (dialog.open) return;
     try {
       dialog.showModal();
@@ -203,9 +206,14 @@ export function createHull({ request, select, fileURL, toast }) {
       return toast('请退出全屏后重试。');
     }
     clearURLs(session);
-    session = { photos: [null, null, null], parent: job?.id || '' };
+    session = {
+      photos: [null, null, null],
+      parent: job?.id || '',
+      layout: graph?.layout,
+      after: graph?.after,
+    };
     name.value = job?.annotation?.name || job?.title || '';
-    res.value = String(job?.options.resolution || 128);
+    res.value = String(graph?.resolution || job?.options.resolution || 128);
     ready(session);
     if (job) loadSet(job);
   }
