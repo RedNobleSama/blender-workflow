@@ -1,4 +1,4 @@
-import { createViewer } from './viewer.min.js?v=9';
+import { createViewer } from './viewer.min.js?v=11';
 
 const $ = (q) => document.querySelector(q);
 const both = (q) => Array.from(document.querySelectorAll(q));
@@ -14,6 +14,7 @@ const description = (j) => {
     f.mm +
     ' mm · ' +
     (f.ratio === 100 ? '原面数' : '主体 ' + f.ratio + '%') +
+    (f.base_mm ? ' · 切平 ' + f.base_mm + ' mm' : '') +
     (f.texture ? ' · ' + f.texture / 1024 + 'K' : '')
   );
 };
@@ -57,6 +58,7 @@ export function createComparison({ request, fileURL, openRecord, versionTitle })
               : '—',
       ],
       ['体积', r?.volume_cm3 != null ? r.volume_cm3.toFixed(2) + ' cm³' : '—'],
+      ['底面面积', r?.base ? r.base.area_mm2.toFixed(2) + ' mm²' : '未检查'],
       ['悬垂面积', r?.overhang ? r.overhang.percent.toFixed(2) + '%' : '未检查'],
       [
         '薄处命中',

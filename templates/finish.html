@@ -64,6 +64,36 @@
             </select>
             <label><input type="number" id="sizeMm" aria-label="目标尺寸，毫米" min="1" max="2000" step="any" required inputmode="decimal" value="80"><span>mm</span></label>
           </div>
+          <details id="basePanel">
+            <summary>{{ icon('panel-bottom') }}切平底面<span id="baseSummary">预览截面 · 未启用</span>{{ icon('chevron-down') }}</summary>
+            <div class="baseCard">
+              <div class="baseLine">
+                <label for="baseDepth">切平深度</label>
+                <input type="range" min="0.01" max="5" step="0.01" id="baseRange" aria-label="调节切平深度">
+                <label class="baseField"><input type="number" step="0.01" min="0.01" id="baseDepth" value="0.5" inputmode="decimal">mm</label>
+              </div>
+              <div id="basePresets" role="group" aria-label="深度预设（毫米）">
+                {% for depth in ['0.2','0.5','1','1.5','2','3'] %}
+                <button type="button" data-value="{{ depth }}">{{ depth }}</button>
+                {% endfor %}
+              </div>
+              <div id="baseMap" hidden>
+                <div class="sectionMap">
+                  <i aria-hidden="true">俯视</i>
+                  <canvas id="basePlot" width="360" height="288" aria-label="裁前外框内的底面轮廓，正面朝下"></canvas>
+                </div>
+                <div class="sectionFacts">
+                  <span>预计平面面积</span>
+                  <strong><output id="baseArea"></output> mm²</strong>
+                  <span id="basePatches"></span>
+                  <button type="button" class="border" id="viewBase">{{ icon('scan-eye') }}从底部看</button>
+                </div>
+              </div>
+              <div id="baseStatus" role="status"></div>
+              <label class="applyBase"><input type="checkbox" id="applyBase">在新版本中切平并封底</label>
+              <div class="quiet" id="baseHint">以裁前尺寸计算深度，封底后等比缩放至目标尺寸。图中面积仅表示几何平面。</div>
+            </div>
+          </details>
           <details id="deepCheck">
             <summary>{{ icon('scan-search') }}精细检查<span id="auditSummary">自交 · 薄处 · 拓扑</span>{{ icon('chevron-down') }}</summary>
             <div class="auditLine">
@@ -120,6 +150,7 @@
 <dialog id="handoff" aria-labelledby="handoffTitle">
   <div class="heading"><h2 id="handoffTitle">导入 Bambu Studio</h2><button class="plain close" aria-label="关闭打印准备">{{ icon('x') }}</button></div>
   <div class="handoffCard"><img id="printThumb" alt=""><div><strong id="printDims"></strong><small id="printStats"></small></div></div>
+  <div id="actualBase" hidden></div>
   <div id="localSlope" hidden></div>
   <p id="printWarning" role="status" hidden></p>
   <ol>

@@ -32,6 +32,7 @@ try {
       (req.method() === 'GET' ||
         u.pathname === '/api/jobs/' + large + '/annotation' ||
         u.pathname === '/api/jobs/' + large + '/backup' ||
+        u.pathname === '/api/jobs/' + large + '/base' ||
         u.pathname === '/api/jobs/' + batch + '/continue')
     )
       return route.continue();
@@ -122,6 +123,26 @@ try {
   await visible('#sideViews');
   await page.keyboard.press('Escape');
   await get('#sides').waitFor({ state: 'hidden' });
+  await click('#finish');
+  await visible('#overhang');
+  await click('#basePanel summary');
+  await visible('#baseMap');
+  assert.equal(await get('#applyBase').isChecked(), false);
+  await click('#viewBase');
+  await click('#applyBase');
+  await get('#baseDepth').fill('80');
+  assert(await get('#commitFinish').isDisabled());
+  await visible('#finishError');
+  await get('#baseDepth').fill('2');
+  await visible('#commitFinish:enabled');
+  assert.equal(await get('#baseArea').innerText(), '1200.00');
+  assert.match(await get('#basePatches').innerText(), /1 块/);
+  assert.equal(await get('#dimZ').innerText(), '80.00');
+  await click('#pose [data-value="side"]');
+  assert.equal(await get('#applyBase').isChecked(), false);
+  await visible('#baseMap');
+  await page.keyboard.press('Escape');
+  await get('#finisher').waitFor({ state: 'hidden' });
   await click('#history');
   await visible('#drawer');
   const row = '.libraryRow[data-job="' + large + '"]';

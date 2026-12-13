@@ -1247,3 +1247,189 @@
     padding-inline: 4px;
   }
 }
+
+/* Planar contact is shown separately from the slicer's first layer. */
+#basePanel[open] summary,
+#baseSummary.selected {
+  color: var(--cyan);
+}
+#baseSummary {
+  margin-left: auto;
+  color: #a1b6ce;
+}
+#baseSummary.issue {
+  color: #ffc47c;
+}
+.baseCard {
+  background: linear-gradient(163deg, #0b2030 0%, #0b1526 53%);
+  border: 1px solid #294558;
+  border-radius: 9px;
+  padding: 14px;
+  margin: 6px 0 12px;
+  font-size: 12px;
+}
+.baseLine,
+.baseField,
+.applyBase {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.baseLine label:first-child {
+  flex: none;
+}
+.baseField {
+  background: #071120;
+  border: 1px solid #2b5162;
+  color: #a5c2d6;
+  border-radius: 6px;
+  padding-right: 8px;
+  gap: 4px;
+  font: 12px var(--mono);
+}
+.baseField:focus-within {
+  border-color: var(--cyan);
+}
+#baseDepth {
+  width: 67px;
+  height: 32px;
+  padding: 0 0 0 9px;
+  color: var(--cyan);
+  font: 14px var(--mono);
+  border: none;
+  box-shadow: none;
+  background: none;
+}
+#baseRange {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  accent-color: var(--cyan);
+}
+#basePresets {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 10px;
+}
+#basePresets button {
+  height: 28px;
+  font: 12px var(--mono);
+  color: #b7cde2;
+  background: #152438;
+  border: 1px solid #2b4059;
+  border-radius: 5px;
+  padding: 0;
+}
+#basePresets button:hover:not(:disabled),
+#basePresets button[aria-pressed='true'] {
+  color: #60fff4;
+  background: #113641;
+  border-color: #31858a;
+}
+#baseMap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(111px, 0.94fr);
+  gap: 15px;
+  align-items: center;
+}
+.sectionMap {
+  display: grid;
+  align-items: center;
+  margin-top: 12px;
+  background:
+    linear-gradient(#2044584d 1px, transparent 1px),
+    linear-gradient(90deg, #2044584d 1px, transparent 1px), #061421;
+  background-size: 16px 16px;
+  border: 1px solid #2c4659;
+  border-radius: 7px;
+  min-height: 111px;
+}
+#basePlot {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+.sectionFacts {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  color: #adc3db;
+}
+.sectionFacts strong {
+  font: 12px var(--mono);
+  color: var(--cyan);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+#baseArea {
+  font-size: 18px;
+}
+#viewBase {
+  height: 30px;
+  font-size: 12px;
+  padding: 0 10px;
+  color: #c8e8ec;
+  margin-top: 4px;
+}
+#viewBase .icon {
+  width: 15px;
+}
+#baseStatus {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #a5bacf;
+  margin: 10px 0;
+}
+.applyBase {
+  padding-top: 12px;
+  border-top: 1px solid #20364d;
+  color: #d4e9f4;
+  font-size: 13px;
+  cursor: pointer;
+}
+.applyBase:has(:checked) {
+  color: var(--cyan);
+}
+#basePanel #baseHint {
+  font-size: 11px;
+}
+#actualBase {
+  color: #79eee3;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 15px;
+}
+@media (max-width: 395px) {
+  .baseCard {
+    padding: 10px;
+  }
+  #baseMap {
+    gap: 9px;
+  }
+  #baseArea {
+    font-size: 16px;
+  }
+  .baseLine {
+    gap: 6px;
+  }
+  .baseField {
+    padding-right: 5px;
+  }
+  #baseDepth {
+    width: 58px;
+  }
+}
+.sectionMap {
+  position: relative;
+}
+.sectionMap i {
+  position: absolute;
+  inset: 4px auto auto 4px;
+  font-size: 10px;
+  font-style: normal;
+  color: #8dadbf;
+  text-shadow: 0 1px 4px #060c16;
+}

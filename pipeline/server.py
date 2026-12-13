@@ -132,7 +132,7 @@ def create_app(runs: Path = RUNS):
                 if "finish" in job:
                     record["finish"] = {
                         k: job["finish"].get(k)
-                        for k in ("mm", "axis", "ratio", "package", "texture")
+                        for k in ("mm", "axis", "ratio", "package", "texture", "base_mm")
                     }
                 recent.append(record)
         else:
@@ -357,6 +357,21 @@ def create_app(runs: Path = RUNS):
                 path = finish.validate_source(job, runs / key)
                 return jsonify(geometry.analyze(geometry.read_glb(path), preview=True))
         except ValueError as exc:
+            abort(400, str(exc))
+
+    @app.post("/api/jobs/<key>/base")
+    def preview_base(key):
+        request.max_content_length = 64 * 1024
+        job = get_job(key)
+        values = request.get_json(silent=True)
+        if type(values) is not dict or values.get("base_mm") is None:
+            abort(400, "请指定切平深度。")
+        try:
+            with analyze_lock:
+                model = geometry.read_glb(finish.validate_source(job, runs / key))
+                settings = finish.recipe(values, geometry.analyze(model))
+                return jsonify(finish.preview_base(model, settings))
+        except (ValueError, RecursionError) as exc:
             abort(400, str(exc))
 
     @app.post("/api/jobs/<key>/audit")

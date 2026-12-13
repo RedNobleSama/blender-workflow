@@ -1,4 +1,4 @@
-import { createComparison } from './compare.js?v=9';
+import { createComparison } from './compare.js?v=11';
 
 const $ = (q) => document.querySelector(q);
 const byId = (id) => '/api/jobs/' + id;
@@ -137,6 +137,7 @@ export function createLibrary({
         j.choice ? '第 ' + j.choice.index + ' 张' : '',
         (f.axis && f.axis !== 'max' ? f.axis.toUpperCase() + ' ' : '最长边 ') + f.mm + ' mm',
         f.ratio && f.ratio !== 100 ? '主体 ' + f.ratio + '%' : '',
+        f.base_mm ? '切平 ' + f.base_mm + ' mm' : '',
         f.texture ? f.texture / 1024 + 'K 贴图' : '',
         j.files.includes('model.3mf') ? '3MF' : '',
         j.triangles ? j.triangles.toLocaleString('en-US') + ' 面' : '',

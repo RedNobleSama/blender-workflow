@@ -1,8 +1,8 @@
-# Forma · 造物工坊 v0.7.0
+# Forma · 造物工坊 v0.8.0
 
 把中文或英文描述、单张图片或带顶点色的网格变为可编辑的 Blender 工程。可以全程本机运行，也可以把 Stable Diffusion 生图、TripoSR 重建交给 Colab。Blender 整理、渲染和导出在本机完成。
 
-[当前进度、优先级与拓竹需求池](ROADMAP.md) · [多张选图](#多张选图) · [六面图](#六面图) · [整理与对比版本](#整理与对比版本) · [修整模型与准备打印](#修整模型与准备打印) · [备份与恢复](#备份与恢复) · [安装和开发](#重新安装与开发)
+[当前进度、优先级与拓竹需求池](ROADMAP.md) · [多张选图](#多张选图) · [六面图](#六面图) · [整理与对比版本](#整理与对比版本) · [修整模型与准备打印](#修整模型与准备打印) · [切平底面](#切平底面) · [备份与恢复](#备份与恢复) · [安装和开发](#重新安装与开发)
 
 | 可用条件 | 推荐入口 | 如何拿到模型 |
 | --- | --- | --- |
@@ -132,6 +132,18 @@ GitHub 保存程序源码。生成记录、原图、模型和版本备注留在�
 4. **选择面数**。默认保留原始面数。50% 和 25% 仅作用于选中部件中面数最多的一件，不足 100 面时跳过。附件保留。预览使用输入网格，实际减面结果和尺寸以生成后的报告为准。展开「校验可用空间」可填实际可用宽深高，超限会提示。未指定机型时不推断热床或排除区。
 5. **生成新版本**。可选「导出打印文件」。选中部件未通过基础闭合和方向检查时，仅可生成建模版本。任务会复核导出结果的部件总数、闭合状态、材质信息、底面和目标尺寸，未通过时停止发布相应输出。原任务始终保留。点「对比」拖动分界线，可用同一相机对比两版及线框。「流程详情」可以回到上游或修改上一次修整的参数。
 6. **交给拓竹切片软件**。点击「Bambu Studio」，下载 3MF 或 STL，或再点「用 Bambu Studio 打开 3MF」。两种文件仅含毫米几何，STL 本身没有单位元数据。3MF 不含机型、颜色、耗材、AMS 映射或切片配置。需要贴图和顶点色时使用 GLB 或 Blender 工程。
+
+### 切平底面
+
+底面对齐会把模型最低点移到零高度。圆脚、球面或倾斜底板可能只有一个顶点接触平面。希望保留原始形状时，无需开启切平。需要一个或多个平底时，在「修整与打印 → 方向与尺寸」展开「切平底面」。
+
+1. 先选择保留部件、摆放方向和成品尺寸。拖动滑块、点预设或输入深度。小图按裁前外框从上往下看，虚线是外形范围。点击「从底部看」可以在三维模型上查看青色截面，橙色半透明部分是计划移除的体积。查看悬垂、线框或精细检查时，三维视窗仍以原网格为准。
+2. 面板显示原底面积、预计底面积、平面块数、孔洞和预计成品尺寸。此时仅预览。勾选「在新版本中切平并封底」，再点「生成新版本」。改变朝向或保留部件会取消勾选。通过「套用修整参数」可从原网格恢复之前的选择。
+3. 深度以选中部件按目标尺寸等比缩放后的**裁前模型**为准。切平后会再次等比缩放，保持所选成品轴或最长边的目标尺寸。比如小狐狸高度定为 80 mm，切平 1.75 mm 后仍高 80 mm，宽度会从约 64.45 mm 增至 65.89 mm。请复核其他方向的尺寸。
+4. 同时选择减面时，系统先减面再切平。预览使用未减面网格，实际形状和面积可能不同。切平会增加封底三角面。完成后可在「流程详情」「同源对比」和「Bambu Studio」中看实测平面面积。旧版本没有此项数据时显示未检查。
+5. **几何底面积并不等于实际首层挤出面积**。每块平面只统计最低处的平面三角形，无法预测附着、稳定性和支撑用量。切平会改变原有轮廓，封底颜色和 UV 来自边缘插值。先查看底面和六面图，再用实际配置复核分层预览。
+
+该功能支持闭合且朝向一致的部件，选中面数最多 35 万。每次切口允许最多 16,384 条轮廓边。对非常靠近截面的原顶点，算法会在裁前 0.012 mm、模型最长边的 0.015% 和裁切深度的 5% 这三者中取最小值作为对齐上限。过深、截面过于复杂、切断或删除部件、轮廓无法封闭时会停止本次处理。可微调深度、改方向或先另存减面版。
 
 ### 制作可编辑的基础色贴图
 
@@ -273,6 +285,8 @@ JOB_ID=20260101-120000-abcdef
 ./studio inspect "$JOB_ID"
 ./studio inspect "$JOB_ID" --mm 80 --wall 1
 ./studio finish "$JOB_ID" --mm 80 --axis max --pose upright --ratio 100 --wall 1 --print-files
+# 按裁前比例从底部切去 1.75 mm，封底后保持高度 80 mm。按模型调整深度
+./studio finish "$JOB_ID" --mm 80 --axis z --base-mm 1.75 --wall 1 --print-files
 # 带顶点色的模型，增加可编辑的 1K 基础色贴图
 ./studio finish "$JOB_ID" --mm 80 --texture 1024 --wall 1 --print-files
 # 多部件示例，仅保留 1 和 3。按实际情况替换可用空间参数
@@ -294,7 +308,7 @@ JOB_ID=20260101-120000-abcdef
 | `model.glb` | 独立二进制 glTF 文件 |
 | `textured.glb`、`basecolor.png` | 可选的贴图版 GLB 和独立基础色图。已有贴图的快速轮廓修整后单独提供原 PNG |
 | `original.glb`、`recipe.json` | 修整前的输入副本、指纹和完整修整参数 |
-| `mesh-report.json` | 修整前后面数与部件数、毫米尺寸、闭合检查、离底部件数、悬垂比例、可用空间以及可选的精细检查和贴图报告 |
+| `mesh-report.json` | 修整前后面数与部件数、毫米尺寸、闭合检查、底面面积、平面块数、离底部件数、悬垂比例、可用空间以及可选的精细检查和贴图报告 |
 | `model.3mf`、`model.stl` | 勾选打印文件且复核通过后生成的几何模型，不包含切片出的打印指令 |
 | `preview.png` | Blender Cycles 渲染的 768 × 768 预览 |
 | `.version.json` | 可选的版本名称、备注、收藏状态与修订号。首次修改时创建 |
@@ -327,6 +341,7 @@ bash scripts/setup.sh
 - `pipeline/candidates.py` 与 `static/candidates.js` 管理选图。表单 `POST /api/jobs` 使用 `mode=image` 和 `candidates=2..4`。进入建模用 `POST /api/jobs/<id>/continue`，提供 `start=cutout` 和从 1 开始的 `candidate`，可加 `review=1`。服务端仅接收序号，校验已发布的图片。
 - `pipeline/progress.py` 计算真实阶段进度，`pipeline/worker.py` 读取子进程事件并响应取消。`pipeline/checkpoints.py` 校验所需文件并复制到独立版本。服务端提供 `GET /api/jobs/<id>`、`POST /api/jobs/<id>/cancel`、`POST /api/jobs/<id>/continue`。所有写操作仍需要页面的 `X-Studio` 令牌。
 - `pipeline/geometry.py` 读取本项目导出的单物体 GLB，`pipeline/finish.py` 校验部件与尺寸，`pipeline/blender_finish.py` 在 Blender 中完成修整，`pipeline/printing.py` 写入二进制 STL 和 3MF。网页先请求 `GET /api/jobs/<id>/inspect`，再向 `POST /api/jobs/<id>/finish` 发送 JSON。接口的 `keep` 使用从 0 开始的部件 ID，`digest` 必须与检查结果一致。成功后返回新的队列任务。仅 `POST /api/jobs/<id>/open-bambu` 触发桌面程序。
+- `POST /api/jobs/<id>/base` 接收原网格指纹 `digest`、部件 `keep`、方向 `pose`、`axis`、`mm` 和 `base_mm`，返回截面预测，不写入文件。`finish` 请求省略 `base_mm` 即不切平。`pipeline/base.py` 由本机服务与 Blender 共用。封底保留独立轮廓和通孔，导出后从 GLB 重新检查。
 - 在已装对应可选运行环境时，`FORMA_TEST_BAMBU=1 FORMA_TEST_TRIPOSR=1 .venv/bin/python -m pytest -q` 增加 Bambu Studio 文件解析和本机三维推理检查。常规测试可在干净副本通过 `uv sync --frozen --python 3.12` 后执行，不要求下载模型权重。
 - `POST /api/jobs/<id>/finish` 的 `texture` 仅支持 0（默认）、1024、2048。`pipeline/blender_texture.py` 展开 UV、烘焙并打包。`pipeline/texture.py` 验证颜色、位置与内嵌资源。
 - `POST /api/jobs/<id>/audit` 接收与修整相同的部件指纹及选择，另加 `wall` 表示疑似薄处阈值（mm）。`pipeline/blender_audit.py` 通过网格空间索引查询，`static/audit.js` 和 `frontend/defects.js` 在原几何上定位。

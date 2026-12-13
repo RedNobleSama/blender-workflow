@@ -30,6 +30,9 @@ def main():
         "--ratio", choices=[100, 50, 25], type=int, default=100, help="主体三角面保留百分比"
     )
     refine.add_argument("--keep", nargs="+", type=int, help="保留的部件序号，从 1 开始，默认全部")
+    refine.add_argument(
+        "--base-mm", type=float, help="按裁前尺寸从底部切平并封底，完成后保持目标尺寸（毫米）"
+    )
     refine.add_argument("--wall", type=float, help="生成后复核自交及薄处，单位毫米")
     refine.add_argument(
         "--texture",
@@ -186,6 +189,7 @@ def main():
                     "bed": args.bed,
                     "texture": args.texture,
                     "wall": args.wall,
+                    "base_mm": args.base_mm,
                 },
                 root=runs,
             )

@@ -100,10 +100,15 @@ function timing(j, s) {
   const state = nodeState(j, s);
   if (state === 'reused') return j.resume_from ? '复用' : '已导入';
   if (state === 'done') return j.seconds?.[s] != null ? duration(j.seconds[s]) : '已完成';
-  if (state === 'running') return j.stage_started ? elapsed(j.stage_started) + ' s · 处理中' : '处理中';
-  return { failed: '失败', queued: '排队中', paused: '待确认', cancelled: '已取消', pending: '待执行' }[
-    state
-  ];
+  if (state === 'running')
+    return j.stage_started ? elapsed(j.stage_started) + ' s · 处理中' : '处理中';
+  return {
+    failed: '失败',
+    queued: '排队中',
+    paused: '待确认',
+    cancelled: '已取消',
+    pending: '待执行',
+  }[state];
 }
 function setMeter(selector, j) {
   const elem = $(selector),
@@ -480,6 +485,7 @@ export function createFlow({
       const r = j.result;
       foot.textContent = [
         r?.floating ? r.floating + ' 个部件悬空，请检查支撑。' : '',
+        r?.base && !r.base.patches ? '底部没有平面，可在修整时预览切平效果。' : '',
         r?.fits === false ? '尺寸超出填写的可用空间。' : '',
         s === 'print'
           ? r?.audit
@@ -598,6 +604,7 @@ export function createFlow({
       if (s === 'inspect')
         return [
           ['原版三角面', fmt(source?.triangles)],
+          ['切平深度', settings.base_mm ? settings.base_mm + ' mm（裁前）' : null],
           ['保留部件', settings.keep.length + ' / ' + fmt(source?.parts)],
           ['网格闭合', source ? (source.closed ? '是' : '否') : '待检查'],
           [
@@ -611,6 +618,10 @@ export function createFlow({
       const measured = r?.dimensions_mm.map((v) => v.toFixed(2)).join(' × ');
       const common = [
         ['实测尺寸', measured ? measured + ' mm' : '待测量'],
+        [
+          '平面底部',
+          r?.base ? r.base.area_mm2.toFixed(2) + ' mm² · ' + r.base.patches + ' 块' : null,
+        ],
         ['三角面', fmt(r?.triangles)],
       ];
       if (s === 'audit')
@@ -619,7 +630,11 @@ export function createFlow({
           ['疑似相交', r?.audit ? r.audit.intersection_pairs + ' 对' : '待检查'],
           [
             '疑似薄处',
-            r?.audit ? (r.audit.sampled_faces ? fmt(r.audit.thin_faces) + ' 面' : '未采样') : '待检查',
+            r?.audit
+              ? r.audit.sampled_faces
+                ? fmt(r.audit.thin_faces) + ' 面'
+                : '未采样'
+              : '待检查',
           ],
           ['最小命中距离', r?.audit?.min_sample_mm != null ? r.audit.min_sample_mm + ' mm' : null],
           ['采样面数', fmt(r?.audit?.sampled_faces)],

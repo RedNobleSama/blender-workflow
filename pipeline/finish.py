@@ -8,7 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .geometry import analyze, overhangs, read_glb
+from . import base
+from .geometry import analyze, components, overhangs, read_glb
 
 MAX_AUDIT_FACES = 350_000
 AXES = {"x": 0, "y": 1, "z": 2}
@@ -26,7 +27,19 @@ def _positive(v, max_value=2000):
 
 
 def recipe(values: dict, report: dict) -> dict:
-    allowed = {"digest", "keep", "pose", "axis", "mm", "ratio", "package", "bed", "wall", "texture"}
+    allowed = {
+        "digest",
+        "keep",
+        "pose",
+        "axis",
+        "mm",
+        "ratio",
+        "package",
+        "bed",
+        "wall",
+        "texture",
+        "base_mm",
+    }
     if type(values) is not dict or set(values) - allowed:
         raise ValueError("只接受修整面板中的参数。")
     if (
@@ -97,7 +110,24 @@ def recipe(values: dict, report: dict) -> dict:
         result["texture"] = texture
     if wall is not None:
         result["wall"] = float(wall)
-    scale_to_mm((hi - lo)[list(POSES[pose][0])], result)
+    span = (hi - lo)[list(POSES[pose][0])]
+    scale = scale_to_mm(span, result)
+    depth = values.get("base_mm")
+    if depth is not None:
+        if type(depth) not in (float, int) or not 0.01 <= depth < span[2] * scale:
+            raise ValueError("切平深度需至少 0.01 mm 且小于裁前高度。")
+        if not all(p["closed"] for p in selected):
+            raise ValueError("切平底面需要所选部件全部闭合，请先修复网格。")
+        if sum(p["triangles"] for p in selected) > base.MAX_FACES:
+            raise ValueError("底面修整支持最多 35 万个选中三角面，请先另存减面版本。")
+        vertical, sign = POSES[pose][0][2], POSES[pose][1][2]
+        floor = lo[vertical] if sign > 0 else -hi[vertical]
+        if any(
+            ((p["high"][vertical] if sign > 0 else -p["low"][vertical]) - floor) * scale <= depth
+            for p in selected
+        ):
+            raise ValueError("切平会完全移除某个部件，请减小深度或先排除该部件。")
+        result["base_mm"] = float(depth)
     return result
 
 
@@ -120,12 +150,47 @@ def validate_source(previous: dict, folder: Path):
     return folder / "model.glb"
 
 
+def preview_base(model, settings, *, outline=True):
+    groups = components(model)[model.faces[:, 0]]
+    chosen = model.faces[np.isin(groups, settings["keep"])]
+    source = base.select(model, chosen, POSES[settings["pose"]])
+    before = np.ptp(source.points, axis=0)
+    scale = scale_to_mm(before, settings)
+    depth = settings["base_mm"]
+    opened, rings, areas = base.section(source, depth / scale, len(settings["keep"]), scale=scale)
+    span = np.ptp(opened.points, axis=0)
+    final = scale_to_mm(span, settings)
+    result = {
+        "digest": model.digest,
+        "base_mm": depth,
+        "original_mm2": base.measure(source, scale)["area_mm2"],
+        "area_mm2": round(float(sum(areas) * final**2), 5),
+        "patches": sum(a > 0 for a in areas),
+        "holes": sum(a < 0 for a in areas),
+        "dimensions_mm": (span * final).round(5).tolist(),
+    }
+    if outline:
+        if result["holes"] == 0:
+            result["patch_areas"] = sorted(
+                [round(float(a * final**2), 4) for a in areas], reverse=True
+            )[:8]
+        # Normalised XY relative to *uncut* bounds, not a separate fit for
+        # each patch. Browser and 3D projection use the same frame.
+        start = source.points[:, :2].min(axis=0)
+        result["rings"] = [
+            ((opened.points[ring, :2] - start) / before[:2]).round(7).tolist() for ring in rings
+        ]
+    return result
+
+
 def preflight(folder, settings):
     model = read_glb(folder / "original.glb")
     check = analyze(model)
     recipe(settings, check)
     parts = [check["parts"][i] for i in settings["keep"]]
+    metrics = preview_base(model, settings, outline=False) if "base_mm" in settings else None
     return {
+        **({"base": metrics} if metrics else {}),
         "vertices": check["vertices"],
         "triangles": check["triangles"],
         "parts": len(check["parts"]),
@@ -156,7 +221,21 @@ def inspect_result(folder, settings, before):
     dims = [round(v * 1000, 4) for v in actual]
     parts = report["parts"]
     bed = settings["bed"]
+    contact = base.measure(mesh) if report["closed"] else None
+    if "base_mm" in settings:
+        projected = before["base"]
+        if not contact or not contact["triangles"] or not contact["area_mm2"]:
+            raise ValueError("导出底面未形成有效平面，请尝试其他切平深度。")
+        if settings["ratio"] == 100 and (
+            contact["patches"] != projected["patches"]
+            or not math.isclose(
+                contact["area_mm2"], projected["area_mm2"], rel_tol=0.0001, abs_tol=0.001
+            )
+            or not np.allclose(dims, projected["dimensions_mm"], atol=0.002, rtol=0)
+        ):
+            raise ValueError("封底结果与裁切预览不符，已停止发布。请微调深度。")
     return {
+        "base": contact,
         "digest": report["digest"],
         "dimensions_mm": dims,
         "parts": len(parts),

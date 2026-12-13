@@ -1,5 +1,6 @@
 import { createAudit } from './audit.js?v=6';
-import { createViewer } from './viewer.min.js?v=9';
+import { createViewer } from './viewer.min.js?v=11';
+import { createBase } from './base.js?v=11';
 
 const $ = (q) => document.querySelector(q);
 const all = (q) => Array.from(document.querySelectorAll(q));
@@ -77,7 +78,21 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     requestedPrint = true,
     riskMode = false,
     riskSettings = null,
-    lastView = '';
+    lastView = '',
+    baseState = {};
+  const base = createBase({
+    request,
+    update,
+    look: () => {
+      audit.clearMarks();
+      focus = -1;
+      solo = riskMode = false;
+      $('#partWire').setAttribute('aria-pressed', 'false');
+      viewer?.wire(false);
+      preview();
+      viewer?.underside();
+    },
+  });
   const audit = createAudit({
     request,
     update,
@@ -85,11 +100,14 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     showAssembly: () => {
       focus = -1;
       solo = riskMode = false;
+      $('#basePanel').open = false;
+      viewer?.basePreview(null);
       preview();
     },
   });
   const postingState = () => {
-    $('#commitFinish').disabled = posting || audit.checking() || !$('#finishError').hidden;
+    $('#commitFinish').disabled =
+      posting || audit.checking() || baseState.waiting || !$('#finishError').hidden;
     $('#finisher .close').disabled = posting;
     $('#finishSettings').inert = posting;
     form.setAttribute('aria-busy', String(posting));
@@ -102,6 +120,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
       ratio,
       texture: Number($('#textureSize').value),
       wall: audit.wall(),
+      base_mm: base.depth(),
       axis: $('#fitAxis').value,
       mm: $('#sizeMm').valueAsNumber,
       package: !$('#package').disabled && $('#package').checked,
@@ -150,6 +169,15 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
       }
       lastView = key;
     }
+    const showBase =
+      baseState.section &&
+      !solo &&
+      !riskMode &&
+      focus < 0 &&
+      $('#partWire').getAttribute('aria-pressed') !== 'true' &&
+      $('#issueNavigator').hidden;
+    viewer.basePreview(showBase ? baseState.section : null, baseState.portion);
+    if (showBase) $('#partScene').textContent = '切平预览 · ' + baseState.section.base_mm + ' mm';
   }
   function locate(id, isolate) {
     audit.clearMarks();
@@ -237,7 +265,10 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     const { axis, mm, bed, keep } = config;
     const selected = keep.map((i) => report.parts[i]);
     const closed = selected.every((p) => p.closed);
-    const { result, gap, error, floor, scale } = measure(selected, pose, axis, mm);
+    const { result: uncut, gap, error, floor, scale } = measure(selected, pose, axis, mm);
+    baseState = base.sync(config, uncut, !error, closed, ready);
+    const result = baseState.dimensions || uncut;
+    $('#footprint .measureLabel span').textContent = baseState.applied ? '切平后预估' : '成品预估';
     riskSettings = closed && !error ? { pose, floor, scale } : null;
     $('#overhang').disabled = !riskSettings;
     if (!riskSettings) riskMode = false;
@@ -249,7 +280,8 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     const estimate =
       Math.round((main.triangles * ratio) / 100) +
       selected.slice(1).reduce((n, p) => n + p.triangles, 0);
-    $('#estimate').textContent = (ratio === 100 ? '' : '约 ') + fmt(estimate) + ' 面';
+    $('#estimate').textContent =
+      (baseState.applied ? '裁前 ' : '') + (ratio === 100 ? '' : '约 ') + fmt(estimate) + ' 面';
     $('#ratioNote').textContent = canReduce
       ? '仅对「' + name(main.id) + '」减面。预览保留原始细节，生成后可对比。'
       : '选中部件均不足 100 面，保留原有细节。';
@@ -288,13 +320,19 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     diagnoses(selected, closed);
     $('#package').disabled = !closed;
     $('#package').checked = closed && requestedPrint;
-    $('#publishList').textContent = closed && requestedPrint ? '含 3MF + STL' : 'BLEND + GLB';
+    $('#publishList').textContent =
+      (baseState.applied ? '切平 · ' : '') +
+      (closed && requestedPrint ? '3MF + STL' : 'BLEND + GLB');
     $('#packageNote').textContent = !closed
       ? '请先在 Blender 中修复异常，或排除异常部件。可单独生成模型。'
       : $('#package').checked
         ? '仅含几何。导入 Bambu Studio 后选择机型、耗材与支撑。'
         : '仅保存 Blender 工程、带材质的 GLB 与检查报告。';
-    axes.forEach((a, i) => ($('#dim' + a).value = error ? '—' : result[i].toFixed(2)));
+    axes.forEach(
+      (a, i) =>
+        ($('#dim' + a).value =
+          error || baseState.waiting || baseState.error ? '—' : result[i].toFixed(2)),
+    );
     const invalidBed = bed && bed.some((v) => !Number.isFinite(v) || v < 1 || v > 5000);
     const outside =
       !error && bed && !invalidBed ? axes.filter((_, i) => result[i] > bed[i] + 0.001) : [];
@@ -307,14 +345,20 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
           : '可选';
     $('#checkBed span').classList.toggle('issue', !!invalidBed || !!outside.length);
     const warnings = [];
-    if (floating) warnings.push(floating + ' 个部件悬空，检查是否保留或添加支撑。');
+    if (floating)
+      warnings.push(
+        (baseState.applied ? '裁前 ' : '') + floating + ' 个部件悬空，检查是否保留或添加支撑。',
+      );
     if (outside.length) warnings.push(outside.join('、') + ' 超出可用空间，请缩小或调整方向。');
     setNote('#partWarnings', warnings.join(' '));
     $('#footprint').classList.toggle('issue', !!outside.length);
     $('#footprint').title = warnings.join(' ') || '按全部保留部件计算，减面后以导出实测为准';
     setNote(
       '#finishError',
-      error || auditError || (invalidBed ? '请填写完整的可用空间（1 至 5000 mm），或全部清空。' : ''),
+      error ||
+        baseState.error ||
+        auditError ||
+        (invalidBed ? '请填写完整的可用空间（1 至 5000 mm），或全部清空。' : ''),
     );
     postingState();
     preview();
@@ -328,6 +372,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     form.reset();
     const same = saved?.digest === report.digest;
     audit.init(job, same ? saved : null);
+    base.init(job, same ? saved : null);
     retained = new Set(same ? saved.keep : report.parts.map((p) => p.id));
     pose = same ? saved.pose : 'upright';
     ratio = same ? saved.ratio : 100;
@@ -404,6 +449,8 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
   dialog.addEventListener('close', () => {
     session++;
     audit.reset();
+    base.reset();
+    baseState = {};
     report = ids = undefined;
     ready = false;
     rows = [];
@@ -439,6 +486,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
       active = b.getAttribute('aria-pressed') !== 'true';
     b.setAttribute('aria-pressed', String(active));
     viewer?.wire(active);
+    preview();
   };
   for (const b of all('#ratio button'))
     b.onclick = () => {
@@ -472,7 +520,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     } finally {
       posting = false;
       postingState();
-      if (dialog.open) $('#commitFinish').disabled = false;
+      if (dialog.open && !baseState.error) $('#commitFinish').disabled = false;
     }
   };
 
@@ -487,7 +535,21 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     if (r.audit?.intersection_pairs)
       notes.push('疑似相交 ' + r.audit.intersection_pairs + ' 对，请在 Blender 中复核。');
     if (r.audit?.thin_faces)
-      notes.push(r.audit.thin_faces + ' 个面命中 ' + r.audit.wall_mm + ' mm 薄处筛查，请检查壁厚。');
+      notes.push(
+        r.audit.thin_faces + ' 个面命中 ' + r.audit.wall_mm + ' mm 薄处筛查，请检查壁厚。',
+      );
+    setNote(
+      '#actualBase',
+      r.base
+        ? '底面 ' +
+            r.base.area_mm2.toFixed(2) +
+            ' mm² · ' +
+            r.base.patches +
+            ' 块' +
+            (j.finish?.base_mm ? ' · 切平 ' + j.finish.base_mm + ' mm' : '')
+        : '',
+    );
+    if (r.base && !r.base.patches) notes.push('最低处没有平面，请复核首层接触或尝试切平底面。');
     setNote(
       '#localSlope',
       r.overhang?.triangles

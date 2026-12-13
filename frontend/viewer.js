@@ -1,6 +1,8 @@
 // Perspective instrument markings in a single plane. Shader colours are display RGB,
 // composed premultiplied so the same canvas exports correctly over transparent PNG.
 import * as THREE from 'three';
+import { sectionPreview } from './base.js';
+export { paintSection } from './base.js';
 import { projections } from './projections.js';
 import { highlightFaces } from './defects.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -555,7 +557,22 @@ export function createViewer(host) {
     controls.update(0);
     draw();
   }
+  let removeSection, displayedSection;
+  function clearSection() {
+    removeSection?.();
+    displayedSection = removeSection = null;
+  }
+  function basePreview(data, portion) {
+    if (data === displayedSection || (!data && !displayedSection)) return;
+    clearSection();
+    if (data && meshes[0] && !isWire) {
+      removeSection = sectionPreview(scene, renderer, meshes[0], data, portion);
+      displayedSection = data;
+    }
+    draw();
+  }
   function clearGlow() {
+    clearSection();
     clearMarks();
     clearSlope();
     if (overlay) {
@@ -810,6 +827,7 @@ export function createViewer(host) {
     pairScale,
     curtain,
     slope,
+    basePreview,
     underside,
     mark,
     region,

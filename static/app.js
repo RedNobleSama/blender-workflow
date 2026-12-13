@@ -1,9 +1,9 @@
-import { createViewer } from './viewer.min.js?v=9';
+import { createViewer } from './viewer.min.js?v=11';
 import { createSheet } from './sheet.js?v=9';
-import { createFlow } from './flow.js?v=8';
+import { createFlow } from './flow.js?v=11';
 import { createCandidates } from './candidates.js?v=8';
-import { createFinish } from './finish.js?v=9';
-import { createLibrary, versionTitle } from './library.js?v=10';
+import { createFinish } from './finish.js?v=11';
+import { createLibrary, versionTitle } from './library.js?v=11';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
 const token = $('meta[name="studio-token"]').content;
@@ -788,6 +788,7 @@ function render(job) {
   if (job.choice) info.push('来自第 ' + job.choice.index + ' 张 · 种子 ' + job.choice.seed);
   if (job.result) {
     info.push(job.result.dimensions_mm.map((x) => x.toFixed(2)).join(' × ') + ' mm');
+    if (job.finish?.base_mm) info.push('切平 ' + job.finish.base_mm + ' mm');
     if (job.result.fits === false) info.push('超出可用空间');
     if (job.result.floating) info.push(job.result.floating + ' 个部件悬空');
     if (job.result.bake) info.push(job.result.bake.resolution / 1024 + 'K 贴图');

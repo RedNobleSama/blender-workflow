@@ -6,9 +6,11 @@ import json
 
 import bpy
 import numpy as np
+from mathutils.geometry import delaunay_2d_cdt
 
+from . import base
 from .finish import POSES, scale_to_mm
-from .geometry import components, read_glb
+from .geometry import Mesh, components, read_glb
 
 
 def _object(model, faces, pose):
@@ -54,6 +56,39 @@ def _material(obj, model, folder, surface, set_color):
         set_color(obj, attr)
 
 
+def _read_decimated(obj, source):
+    """Read the actual result before cutting so decimation cannot bend the new cap."""
+    geom = obj.data
+    points = np.empty((len(geom.vertices), 3), dtype=np.float32)
+    geom.vertices.foreach_get("co", points.ravel())
+    faces = np.empty((len(geom.loop_triangles), 3), dtype=np.int32)
+    geom.loop_triangles.foreach_get("vertices", faces.ravel())
+    model = Mesh(points, faces, image=source.image)
+    if source.colors is not None:
+        rgba = np.empty((len(points), 4), dtype=np.float32)
+        geom.color_attributes["Color"].data.foreach_get("color", rgba.ravel())
+        model.colors = rgba[:, :3]
+    if source.uv is not None:
+        uv = np.empty((len(geom.loops), 2), dtype=np.float32)
+        geom.uv_layers["UVMap"].data.foreach_get("uv", uv.ravel())
+        idx = np.empty(len(geom.loops), dtype=np.int32)
+        geom.loops.foreach_get("vertex_index", idx)
+        model.uv = np.empty((len(points), 2), dtype=np.float32)
+        model.uv[idx] = uv
+        if not np.allclose(model.uv[idx], uv, rtol=0, atol=1e-6):
+            raise ValueError("减面产生了新的 UV 接缝，请保留原面数切平。")
+    return model
+
+
+def _flatten(model, settings):
+    scale = scale_to_mm(np.ptp(model.points, axis=0), settings)
+    opened, rings, areas = base.section(
+        model, settings["base_mm"] / scale, len(settings["keep"]), scale=scale
+    )
+    result = base.seal(opened, rings, sum(areas), delaunay_2d_cdt)
+    return _object(result, result.faces, "upright")
+
+
 def build(path, folder, surface, set_color):
     model = read_glb(path)
     settings = json.loads((folder / "recipe.json").read_text())
@@ -65,7 +100,11 @@ def build(path, folder, surface, set_color):
     ratio = settings["ratio"]
     chosen = np.isin(group, keep)
     reduce = ratio < 100 and np.count_nonzero(group == main) >= 100
-    obj = _object(model, model.faces[group == main if reduce else chosen], settings["pose"])
+    if not reduce and settings.get("base_mm"):
+        posed = base.select(model, model.faces[chosen], POSES[settings["pose"]])
+        obj = _flatten(posed, settings)
+    else:
+        obj = _object(model, model.faces[group == main if reduce else chosen], settings["pose"])
     bpy.context.view_layer.objects.active = obj
     if reduce:
         # Only the largest retained component is simplified. Separate accessories
@@ -78,6 +117,13 @@ def build(path, folder, surface, set_color):
         if len(keep) > 1:
             _object(model, model.faces[chosen & (group != main)], settings["pose"])
             bpy.ops.object.join()
+        if settings.get("base_mm"):
+            simplified = _read_decimated(obj, model)
+            old_mesh = obj.data
+            bpy.data.objects.remove(obj, do_unlink=True)
+            bpy.data.meshes.remove(old_mesh)
+            obj = _flatten(simplified, settings)
+            bpy.context.view_layer.objects.active = obj
     _material(obj, model, folder, surface, set_color)
     return obj, settings, model.image is not None
 
