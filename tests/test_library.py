@@ -2,6 +2,8 @@
 
 import io
 import json
+import shutil
+import subprocess
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -11,6 +13,15 @@ import pytest
 from pipeline import library
 from tests.test_finish import parent
 from tests.test_flow import api
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Optional JavaScript runtime")
+def test_asset_library_grouping():
+    subprocess.run(
+        ["node", Path(__file__).resolve().parents[1] / "frontend" / "assets-check.mjs"],
+        check=True,
+        timeout=20,
+    )
 
 
 def metadata(**changes):
@@ -173,3 +184,132 @@ def test_only_published_assets_go_into_downloadable_design(tmp_path):
     target.symlink_to(job.folder / "scratch.txt")
     assert client.get(url).status_code == 400
     assert client.get("/files/20991231-123456-123456/design.zip").status_code == 404
+
+
+def test_tags_are_optional_and_survive_old_clients_and_backups(tmp_path):
+    from pipeline import archives
+
+    root = tmp_path / "records"
+    root.mkdir()
+    job = parent(root)
+    path = job.folder / library.ANNOTATION
+    old = metadata(name="早期版本")
+    old.pop("tags")
+    path.write_text(json.dumps(old))
+    assert library.annotation(job.folder) == metadata(name="早期版本")
+    client = api(root)
+    url = "/api/jobs/" + job.folder.name + "/annotation"
+    tags = [" 测试 ", "PLA Basic", "测试", "ｐｌａ basic", "0.4 mm", "🐧"]
+    response = client.post(url, json={**old, "tags": tags})
+    assert response.status_code == 200
+    saved = response.json["annotation"]
+    assert saved == metadata(
+        name="早期版本", revision=1, tags=["测试", "PLA Basic", "0.4 mm", "🐧"]
+    )
+    assert client.post(url, json={**old, "revision": 1, "favorite": True}).json["annotation"] == {
+        **saved,
+        "favorite": True,
+        "revision": 2,
+    }
+    assert client.post(url, json=saved).status_code == 409
+    archive = tmp_path / "tagged.zip"
+    archives.backup(root, archive)
+    restored = tmp_path / "restored"
+    archives.restore(archive, restored)
+    assert library.annotation(restored / job.folder.name) == library.annotation(job.folder)
+    assert client.post(url, json=metadata(revision=2)).json["annotation"]["tags"] == []
+
+
+@pytest.mark.parametrize(
+    "tags",
+    [
+        None,
+        False,
+        {},
+        "tag",
+        [""],
+        [" "],
+        [0],
+        [["nested"]],
+        ["a" * 25],
+        ["a,b"],
+        ["a，b"],
+        ["x、y"],
+        ["ab\ncd"],
+        ["\0"],
+        ["\ud800"],
+        ["x"] * 11,
+    ],
+)
+def test_invalid_tags_do_not_change_old_metadata(tmp_path, tags):
+    job = parent(tmp_path)
+    library.update(job.folder, metadata(tags=["已有标签"]))
+    path = job.folder / library.ANNOTATION
+    prior = path.read_bytes()
+    response = api(tmp_path).post(
+        "/api/jobs/" + job.folder.name + "/annotation", json=metadata(revision=1, tags=tags)
+    )
+    assert response.status_code == 400
+    assert path.read_bytes() == prior
+
+
+def test_inventory_discloses_only_usable_published_files(tmp_path):
+    job = parent(tmp_path)
+    folder = job.folder
+    (folder / "private.tmp").write_bytes(b"notes")
+    (folder / "model.stl").symlink_to("private.tmp")
+    (folder / "model.3mf").touch()
+    (folder / "basecolor.png").mkdir()
+    job.persist(
+        files=["model.glb", "model.stl", "model.blend", "model.3mf", "basecolor.png"],
+        result={"dimensions_mm": [72, 22.4, 81], "closed": True, "sensitive": "test"},
+        canvas={"name": "挂件"},
+    )
+    client = api(tmp_path)
+    record = client.get("/api/jobs?scope=history").json["jobs"][0]
+    assert record["file_sizes"] == {"model.glb": (folder / "model.glb").stat().st_size}
+    assert record["size_bytes"] == sum(
+        f.stat().st_size for f in folder.iterdir() if f.is_file() and not f.is_symlink()
+    )
+    assert record["dimensions_mm"] == [72, 22.4, 81] and record["closed"]
+    assert record["canvas_name"] == "挂件" and "result" not in record
+    assert "private.tmp" not in str(record)
+    assert "file_sizes" not in client.get("/api/jobs").json["jobs"][0]
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        b'{"id":',
+        b"null",
+        b"{}",
+        {"created": "yesterday"},
+        {"files": [None]},
+        {"canvas": "bad"},
+        {"options": None},
+        {"stages": [42]},
+        {"result": {"width": float("inf")}},
+        {"stats": {"triangles": float("nan")}},
+    ],
+)
+def test_history_isolates_unreadable_record_without_rewriting(tmp_path, damage):
+    healthy = parent(tmp_path)
+    broken = parent(tmp_path)
+    path = broken.folder / "job.json"
+    original = path.read_bytes()
+    content = (
+        damage if isinstance(damage, bytes) else json.dumps({**broken.data, **damage}).encode()
+    )
+    path.write_bytes(content)
+    client = api(tmp_path)
+    for url in ["/api/jobs", "/api/jobs?scope=history"]:
+        result = client.get(url)
+        assert result.status_code == 200
+        assert result.json["skipped"] == [broken.folder.name]
+        assert [job["id"] for job in result.json["jobs"]] == [healthy.folder.name]
+    assert client.get("/api/jobs/" + broken.folder.name).status_code == 422
+    assert path.read_bytes() == content
+    path.write_bytes(original)
+    restored = client.get("/api/jobs?scope=history").json
+    assert restored["skipped"] == []
+    assert len(restored["jobs"]) == 2

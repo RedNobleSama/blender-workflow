@@ -6,7 +6,7 @@ import { createHull } from './hull.js?v=16';
 import { createFlow } from './flow.js?v=16';
 import { createCandidates } from './candidates.js?v=14';
 import { createFinish } from './finish.js?v=16';
-import { createLibrary, versionTitle } from './library.js?v=15';
+import { createLibrary, versionTitle } from './library.js?v=17';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
 const token = $('meta[name="studio-token"]').content;
@@ -826,6 +826,7 @@ document.addEventListener('keydown', (e) => {
   )
     return;
   const key = e.key.toLowerCase();
+  if (key === 'l' && !document.fullscreenElement) return $('#openShelf').click();
   if (key === 'e' && !document.fullscreenElement) return graph.open();
   if (key === '?' && !document.fullscreenElement) return $('#keys').click();
   if (innerWidth <= 800 && $('#workspace').getBoundingClientRect().bottom < 0) return;
@@ -979,7 +980,20 @@ async function poll(id) {
   pollTimer = setTimeout(() => poll(id), document.hidden ? 2400 : 520);
 }
 async function historyList(full = false) {
-  const { jobs, installed, bambu } = await request('/api/jobs' + (full ? '?scope=history' : ''));
+  const {
+    jobs,
+    installed,
+    bambu,
+    skipped = [],
+  } = await request('/api/jobs' + (full ? '?scope=history' : ''));
+  const unread = $('#historySkipped');
+  unread.hidden = !skipped.length;
+  if (skipped.length) {
+    unread.querySelector('summary').textContent =
+      skipped.length + ' 条任务记录无法读取，已跳过。查看编号';
+    unread.querySelector('code').textContent = skipped.join(' · ');
+    if (!full) toast('已跳过 ' + skipped.length + ' 条异常记录。请在模型库查看编号。');
+  } else unread.open = false;
   hasBambu = !!bambu;
   localTools = installed;
   const complete = Object.values(installed).every(Boolean);
@@ -1010,6 +1024,7 @@ $('#health').onclick = () => $('#system').showModal();
 const library = createLibrary({
   request,
   token,
+  names,
   historyList,
   select,
   busy,
@@ -1119,6 +1134,13 @@ async function start() {
     flow.draft(kind, mode, false);
     display('');
     $$('#tabs button').forEach((b) => (b.disabled = true));
+  }
+  if (new URLSearchParams(location.search).get('assets') === '1') {
+    const url = new URL(location.href);
+    url.searchParams.delete('assets');
+    history.replaceState(null, '', url);
+    $('#openShelf').click();
+    return;
   }
   const graphPreset = new URLSearchParams(location.search).get('graph');
   if (graphPreset === '1' || graphPreset === 'penguin') {

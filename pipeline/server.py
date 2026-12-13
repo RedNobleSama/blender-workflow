@@ -12,7 +12,7 @@ from pathlib import Path
 from threading import BoundedSemaphore, RLock
 
 from flask import Flask, abort, jsonify, render_template, request, send_file, send_from_directory
-from werkzeug.exceptions import HTTPException
+from werkzeug.exceptions import HTTPException, NotFound, UnprocessableEntity
 
 from . import (
     archives,
@@ -84,9 +84,21 @@ def create_app(runs: Path = RUNS):
             or not path.is_file()
         ):
             abort(404, "找不到该任务。")
-        state = read_job(runs / key)
-        if state.get("id") != key:
-            abort(404, "任务记录无效。")
+        try:
+            state = read_job(runs / key)
+            if state.get("id") != key:
+                abort(404, "任务记录无效。")
+            library.check_record(state)
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            AttributeError,
+            TypeError,
+            RecursionError,
+            OverflowError,
+        ):
+            abort(422, "任务记录无法读取，已保留原文件。请检查该编号的 job.json 或从备份恢复。")
         state["annotation"] = library.annotation(runs / key)
         state.pop("can_retrieve", None)
         if receipt := recovery.load(runs / key, state):
@@ -105,6 +117,45 @@ def create_app(runs: Path = RUNS):
             "index.html", token=token, separate_library=runs.resolve() != RUNS.resolve()
         )
 
+    def history_summary(key, job):
+        # Search all versions, including parents outside the initial 60.
+        # Keep mesh reports and potentially long selection lists off this path.
+        fields = (
+            "id",
+            "created",
+            "title",
+            "annotation",
+            "parent",
+            "status",
+            "options",
+            "files",
+            "resume_from",
+            "can_retrieve",
+            "retrieval",
+            "hull",
+            "choice",
+            "mask",
+            "progress",
+            "activity",
+            "stage",
+            "stopping",
+            "ahead",
+        )
+        record = {k: job[k] for k in fields if k in job}
+        record["size_bytes"], record["file_sizes"] = library.inventory(runs / key, job["files"])
+        if canvas_name := job.get("canvas", {}).get("name"):
+            record["canvas_name"] = canvas_name
+        if result := job.get("result"):
+            record["dimensions_mm"] = result.get("dimensions_mm")
+            record["closed"] = result.get("closed")
+        record["triangles"] = job.get("stats", {}).get("triangles")
+        if "finish" in job:
+            record["finish"] = {
+                k: job["finish"].get(k)
+                for k in ("mm", "axis", "ratio", "package", "texture", "base_mm")
+            }
+        return record
+
     @app.get("/api/jobs")
     def history():
         ids = sorted(
@@ -118,46 +169,26 @@ def create_app(runs: Path = RUNS):
             ),
             reverse=True,
         )
-        if request.args.get("scope") == "history":
-            # Search all versions, including parents outside the initial 60.
-            # Keep mesh reports and potentially long selection lists off this path.
-            fields = (
-                "id",
-                "created",
-                "title",
-                "annotation",
-                "parent",
-                "status",
-                "options",
-                "files",
-                "resume_from",
-                "can_retrieve",
-                "retrieval",
-                "hull",
-                "choice",
-                "mask",
-                "progress",
-                "activity",
-                "stage",
-                "stopping",
-                "ahead",
-            )
-            recent = []
-            for key in ids:
+        full = request.args.get("scope") == "history"
+        recent = []
+        skipped = []
+        for key in ids:
+            try:
                 job = get_job(key)
-                record = {k: job[k] for k in fields if k in job}
-                record["size_bytes"] = library.size_bytes(runs / key)
-                record["triangles"] = job.get("stats", {}).get("triangles")
-                if "finish" in job:
-                    record["finish"] = {
-                        k: job["finish"].get(k)
-                        for k in ("mm", "axis", "ratio", "package", "texture", "base_mm")
-                    }
-                recent.append(record)
-        else:
-            recent = [get_job(key) for key in ids[:60]]
+                recent.append(history_summary(key, job) if full else job)
+            except (NotFound, UnprocessableEntity, OSError):
+                # A damaged or concurrently moved record must not take down
+                # the rest of the library. Never modify it on a read.
+                skipped.append(key)
+            if not full and len(recent) >= 60:
+                break
         recent.sort(key=lambda j: j["created"], reverse=True)
-        return jsonify(jobs=recent, installed=installed(), bambu=printing.studio_path() is not None)
+        return jsonify(
+            jobs=recent,
+            skipped=skipped,
+            installed=installed(),
+            bambu=printing.studio_path() is not None,
+        )
 
     @app.get("/api/jobs/<key>")
     def status(key):

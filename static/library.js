@@ -1,8 +1,10 @@
 import { createComparison } from './compare.js?v=15';
+import { createShelf } from './assets.js?v=17';
+import { roots, available, bundle, completed, normalize, splitTags } from './assets-model.mjs?v=17';
 
 const $ = (q) => document.querySelector(q);
 const byId = (id) => '/api/jobs/' + id;
-const defaults = { name: '', note: '', favorite: false, revision: 0 };
+const defaults = { name: '', note: '', favorite: false, revision: 0, tags: [] };
 export const versionTitle = (j) => j.annotation?.name || j.title;
 const when = (job) => new Date(job.created * 1000).toLocaleString('zh-CN', { hour12: false });
 const bytes = (n) => {
@@ -13,7 +15,7 @@ const bytes = (n) => {
 const usage = (jobs) =>
   jobs.length + ' 条 · ' + bytes(jobs.reduce((sum, j) => sum + (j.size_bytes || 0), 0));
 const preview = (j, url) => {
-  const pic = ['preview.png', 'source.png'].find((f) => j.files.includes(f));
+  const pic = ['preview.png', 'source.png'].find((f) => available(j, f));
   return pic ? url(j, pic) : '/static/mark.svg';
 };
 function warn(el, message = '') {
@@ -24,6 +26,7 @@ function warn(el, message = '') {
 export function createLibrary({
   request,
   token,
+  names,
   historyList,
   select,
   busy,
@@ -60,19 +63,7 @@ export function createLibrary({
     }
     jobs = entries;
     records = new Map(jobs.map((j) => [j.id, j]));
-    families = new Map();
-    for (const job of jobs) {
-      if (families.has(job.id)) continue;
-      const path = new Set();
-      let id = job.id;
-      while (records.get(id)?.parent && !path.has(id) && !families.has(id)) {
-        path.add(id);
-        id = records.get(id).parent;
-      }
-      const root = families.get(id) || id;
-      families.set(job.id, root);
-      for (const k of path) families.set(k, root);
-    }
+    families = roots(records);
   }
   function inputs(job) {
     const seen = new Set();
@@ -87,26 +78,27 @@ export function createLibrary({
     const root = families.get(id);
     return root ? jobs.filter((j) => families.get(j.id) === root) : [];
   }
-  const models = (id) => family(id).filter((j) => j.status === 'done' && j.files.includes('model.glb'));
+  const models = (id) => family(id).filter(completed);
   function filtered() {
-    const text = query.value.trim().toLowerCase();
+    const text = normalize(query.value);
     const source = mode.value === 'family' ? family(anchor) : jobs;
     return source.filter((j) => {
       if (
         text &&
-        ![
-          j.title,
-          j.annotation?.name,
-          j.annotation?.note,
-          j.options.prompt,
-          j.id,
-          modeNames[j.options.mode],
-          j.options.candidates > 1 ? '候选图 多张选图' : '',
-          j.choice?.seed ?? '',
-        ]
-          .join(' ')
-          .toLowerCase()
-          .includes(text)
+        !normalize(
+          [
+            j.title,
+            j.canvas_name,
+            ...(j.annotation?.tags || []),
+            j.annotation?.name,
+            j.annotation?.note,
+            j.options.prompt,
+            j.id,
+            modeNames[j.options.mode],
+            j.options.candidates > 1 ? '候选图 多张选图' : '',
+            j.choice?.seed ?? '',
+          ].join(' '),
+        ).includes(text)
       )
         return false;
       switch (mode.value) {
@@ -119,17 +111,17 @@ export function createLibrary({
         case 'retrieve':
           return !!j.can_retrieve;
         case 'repair':
-          return j.files.includes('repair-report.json');
+          return available(j, 'repair-report.json');
         case 'finish':
           return !!j.finish;
         case 'texture':
-          return j.files.includes('basecolor.png');
+          return available(j, 'basecolor.png');
         case 'hull':
           return j.options.mode === 'hull';
         case 'mesh':
-          return j.files.includes('model.glb');
+          return available(j, 'model.glb');
         case 'print':
-          return j.files.includes('model.3mf');
+          return available(j, 'model.3mf') || available(j, 'model.stl');
         default:
           return true;
       }
@@ -237,20 +229,50 @@ export function createLibrary({
     star.setAttribute('aria-pressed', String(favorite));
     star.setAttribute('aria-label', star.title + ' · ' + name);
     star.disabled = saving.has(j.id) || !!j.annotation?.unreadable;
-    star.onclick = async () => {
-      star.disabled = true;
-      warn($('#historyError'));
-      try {
-        await save(j, { favorite: !favorite });
-      } catch (e) {
-        warn($('#historyError'), e.message);
-      }
-    };
+    star.onclick = () => toggleFavorite(j, star);
     edit.disabled = saving.has(j.id);
     edit.setAttribute('aria-label', '版本详情与备注 · ' + name);
     edit.onclick = () => editVersion(j);
   }
-  function render() {
+  async function toggleFavorite(j, star) {
+    star.disabled = true;
+    warn($('#historyError'));
+    try {
+      await save(j, { favorite: !j.annotation?.favorite });
+    } catch (e) {
+      warn($('#historyError'), e.message);
+    }
+  }
+  const shelf = createShelf({
+    fileURL,
+    bytes,
+    when,
+    openRecord,
+    editVersion,
+    toggleFavorite,
+    compare: comparison.open,
+    saving,
+    names,
+  });
+  function setPane(showShelf) {
+    drawer.dataset.pane = showShelf ? 'assets' : 'history';
+    $('#libraryHeading').textContent = showShelf ? '模型库' : '生成记录';
+    $('#shelf').hidden = $('#shelfRefresh').hidden = $('#shelfSummary').hidden = !showShelf;
+    $('#historyFilters').hidden = $('#historyInfo').hidden = list.hidden = showShelf;
+    $('#switchLibrary span').textContent = showShelf ? '生成记录' : '模型库';
+    $('#switchLibrary use').setAttribute(
+      'href',
+      '/static/icons.svg#' + (showShelf ? 'history' : 'grid-2x2'),
+    );
+    warn($('#historyError'));
+  }
+  function render(first = false) {
+    if (drawer.dataset.pane === 'assets') {
+      const count = jobs.filter(busy).length;
+      $('#queueSummary').textContent = count ? count + ' 个任务待完成' : '';
+      shelf.update(jobs, families, current()?.id, first);
+      return;
+    }
     const visible = filtered();
     const count = visible.filter(busy).length;
     $('#queueSummary').textContent = count ? count + ' 个任务待完成' : '';
@@ -281,12 +303,13 @@ export function createLibrary({
     list.scrollTop = 0;
   }
   query.oninput = mode.onchange = filter;
-  async function show(active, first = false) {
+  async function show(active, first = false, showShelf = false) {
     try {
       const all = await historyList(true);
       if (active !== session) return;
       remember(all);
       if (first) {
+        setPane(showShelf);
         list.replaceChildren();
         query.value = '';
         mode.value = 'all';
@@ -296,7 +319,7 @@ export function createLibrary({
         const version = records.get(anchor);
         if (version) syncTitle(version);
       }
-      render();
+      render(first);
       if (first) {
         drawer.showModal();
         list.scrollTop = 0;
@@ -305,10 +328,30 @@ export function createLibrary({
         timer = setTimeout(() => show(active), document.hidden ? 3500 : 1100);
     } catch (e) {
       if (first) toast(e.message);
-      else if (active === session && drawer.open) timer = setTimeout(() => show(active), 3500);
+      else if (active === session && drawer.open) {
+        warn($('#historyError'), e.message);
+        timer = setTimeout(() => show(active), 3500);
+      }
     }
   }
   $('#history').onclick = () => show(++session, true);
+  $('#openShelf').onclick = () => show(++session, true, true);
+  $('#switchLibrary').onclick = () => {
+    const target = drawer.dataset.pane !== 'assets';
+    setPane(target);
+    render(target);
+  };
+  $('#shelfRefresh').onclick = async () => {
+    clearTimeout(timer);
+    const b = $('#shelfRefresh');
+    b.disabled = true;
+    warn($('#historyError'));
+    try {
+      await show(++session);
+    } finally {
+      b.disabled = false;
+    }
+  };
   drawer.addEventListener('close', () => {
     session++;
     clearTimeout(timer);
@@ -409,6 +452,7 @@ export function createLibrary({
     $('#versionSize').textContent = summary(job) + ' · ' + bytes(job.size_bytes);
     $('#versionName').value = a.name;
     $('#versionNote').value = a.note;
+    $('#versionTags').value = (a.tags || []).join('，');
     $('#versionFavorite').checked = a.favorite;
     $('#familyInfo').textContent = usage(family(job.id));
     $('#privateBackup').open = false;
@@ -417,8 +461,7 @@ export function createLibrary({
     const source = inputs(job);
     $('#copyInputs').hidden = !source || !(source.options.prompt || source.files.includes('source.png'));
     $('#copyFinish').hidden = !job.finish || !records.has(job.parent);
-    $('#designPack').hidden =
-      job.status !== 'done' || !['model.glb', 'model.blend'].every((f) => job.files.includes(f));
+    $('#designPack').hidden = !bundle(job);
     $('#packFromHistory').href = fileURL(job, 'design.zip');
     for (const c of $('#annotationForm').elements) c.disabled = !!a.unreadable;
     warn($('#versionError'), a.unreadable ? '版本备注文件不可读，已保留原文件。' : '');
@@ -430,6 +473,7 @@ export function createLibrary({
   }
   $('#familyJump').onclick = () => {
     anchor = editing.id;
+    setPane(false);
     mode.value = 'family';
     query.value = '';
     filter();
@@ -462,6 +506,7 @@ export function createLibrary({
     try {
       await save(job, {
         name: $('#versionName').value,
+        tags: splitTags($('#versionTags').value),
         note: $('#versionNote').value,
         favorite: $('#versionFavorite').checked,
       });

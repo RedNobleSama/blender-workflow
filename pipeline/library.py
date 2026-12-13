@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 
 ANNOTATION = ".version.json"
-DEFAULTS = {"name": "", "note": "", "favorite": False, "revision": 0}
+DEFAULTS = {"name": "", "note": "", "favorite": False, "revision": 0, "tags": []}
 MAX_ANNOTATION = 8192
 # Only finished assets. Source images, notes and run logs are not attachments.
 DESIGN_FILES = (
@@ -30,6 +30,32 @@ class Conflict(ValueError):
     """Another browser has saved this version, or metadata cannot be read."""
 
 
+def check_record(job):
+    """Require the fields shared by the history list and the workspace."""
+    files = job.get("files")
+    stages = job.get("stages")
+    optional = ("stats", "result", "finish", "canvas", "hull", "choice")
+    if (
+        type(job.get("created")) not in (float, int)
+        or not 0 <= job["created"] < 8640000000000  # JavaScript Date range in seconds
+        or not isinstance(job.get("parent", ""), str)
+        or not isinstance(job.get("title"), str)
+        or not isinstance(job.get("options"), dict)
+        or not isinstance(job["options"].get("mode"), str)
+        or not isinstance(job.get("seconds"), dict)
+        or not isinstance(files, list)
+        or not all(isinstance(f, str) for f in files)
+        or not isinstance(stages, list)
+        or not all(isinstance(s, str) for s in stages)
+        or any(k in job and not isinstance(job[k], dict) for k in optional)
+        or "hull" in job
+        and not isinstance(job["hull"].get("grid"), list)
+    ):
+        raise ValueError("任务记录不完整。")
+    # A single NaN or Infinity would make the full API response invalid JSON.
+    json.dumps(job, allow_nan=False)
+
+
 def _text(value, limit, multiline=False):
     if not isinstance(value, str) or len(value) > limit:
         raise ValueError(f"请使用不超过 {limit} 字的{'备注' if multiline else '名称'}。")
@@ -43,10 +69,28 @@ def _text(value, limit, multiline=False):
     return value.strip()
 
 
+def _tags(items):
+    if type(items) is not list or len(items) > 10:
+        raise ValueError("每个版本最多设置 10 个标签。")
+    result = []
+    seen = set()
+    for item in items:
+        if not isinstance(item, str) or len(item) > 48 or not item.isprintable():
+            raise ValueError("标签须为可显示的单行文字。")
+        tag = item.strip()
+        if not tag or len(tag) > 24 or any(c in tag for c in (",", "，", "、")):
+            raise ValueError("单个标签请填写 1 至 24 字，用逗号分隔标签。")
+        key = unicodedata.normalize("NFKC", tag).casefold()
+        if key not in seen:
+            seen.add(key)
+            result.append(tag)
+    return result
+
+
 def validate_annotation(values):
     if (
         type(values) is not dict
-        or values.keys() != DEFAULTS.keys()
+        or values.keys() | {"tags"} != DEFAULTS.keys()
         or type(values["revision"]) is not int
         or not 0 <= values["revision"] < 2**53 - 1
         or type(values["favorite"]) is not bool
@@ -54,6 +98,7 @@ def validate_annotation(values):
         raise ValueError("请检查版本名称、备注、收藏状态和修订号。")
     return {
         **values,
+        "tags": _tags(values.get("tags", [])),
         "name": _text(values["name"], 60),
         "note": _text(values["note"], 500, True),
     }
@@ -67,10 +112,10 @@ def annotation(folder: Path):
             raise ValueError
         return validate_annotation(json.loads(path.read_bytes()))
     except FileNotFoundError:
-        return DEFAULTS.copy()
+        return {**DEFAULTS, "tags": []}
     except (OSError, ValueError, RecursionError):
         # One malformed annotation must not hide a valid model from history.
-        return {**DEFAULTS, "unreadable": True}
+        return {**DEFAULTS, "tags": [], "unreadable": True}
 
 
 def update(folder: Path, values):
@@ -81,6 +126,9 @@ def update(folder: Path, values):
         raise Conflict("版本备注文件不可读，已保留原文件。")
     if data["revision"] != old["revision"]:
         raise Conflict("其他页面已修改这个版本。请重新打开生成记录，再保存。")
+    if "tags" not in values:
+        # Clients already open before the upgrade only send name, note and star.
+        data["tags"] = old["tags"]
     if old == data:
         return old
     if data["revision"] >= 2**53 - 2:
@@ -97,8 +145,10 @@ def update(folder: Path, values):
     return data
 
 
-def size_bytes(folder):
-    """Logical size of regular files directly in this task folder."""
+def inventory(folder, published):
+    """Count regular files once. Only report individual names for published assets."""
+    visible = set(published)
+    sizes = {}
     total = 0
     with os.scandir(folder) as files:
         for entry in files:
@@ -106,10 +156,16 @@ def size_bytes(folder):
                 info = entry.stat(follow_symlinks=False)
                 if stat.S_ISREG(info.st_mode):
                     total += info.st_size
+                    if entry.name in visible and info.st_size:
+                        sizes[entry.name] = info.st_size
             except FileNotFoundError:
                 # Temporary files may disappear during a worker's atomic update.
                 continue
-    return total
+    return total, sizes
+
+
+def size_bytes(folder):
+    return inventory(folder, ())[0]
 
 
 def design_archive(folder, job):

@@ -1,0 +1,96 @@
+<div id="shelf" hidden>
+  <div id="shelfBrowse">
+    <div id="shelfFilters">
+      <label id="shelfFind">{{ icon('search') }}<input type="search" id="shelfSearch" aria-label="搜索模型库" placeholder="名称、标签、提示词、种子或版本号"></label>
+      <select id="shelfSource" aria-label="按输入来源筛选">
+        <option value="all">全部来源</option>
+        <option value="local">本机生图</option><option value="cloud">Colab 生图</option>
+        <option value="image">参考图</option><option value="views">三视图</option>
+        <option value="mesh">导入网格</option><option value="other">来源缺失</option>
+      </select>
+      <select id="shelfTag" aria-label="按标签筛选"><option value="">全部标签</option></select>
+      <select id="shelfOrder" aria-label="模型库排序">
+        <option value="recent">最近更新</option><option value="size">占用空间</option>
+        <option value="versions">版本最多</option><option value="name">按名称</option>
+      </select>
+    </div>
+    <div id="shelfBar">
+      <div id="shelfStates" role="group" aria-label="按版本状态筛选">
+        {% for key, title in [('all','全部'),('model','有模型'),('print','打印文件'),('star','收藏'),('review','待检查')] %}
+        <button data-state="{{ key }}" aria-pressed="false">{{ title }}<small></small></button>
+        {% endfor %}
+        <select id="shelfMore" aria-label="更多状态">
+          <option value="">更多</option><option value="working">排队和运行中</option>
+          <option value="unfinished">所有未完成</option><option value="texture">有贴图</option>
+          <option value="repair">已修复</option><option value="missing">缺少文件</option>
+        </select>
+      </div>
+      <button type="button" class="plain" id="shelfClear">{{ icon('rotate-ccw') }}重置</button>
+    </div>
+    <div id="shelfGrid" role="group" aria-label="按同一来源归组的模型"></div>
+    <div id="shelfNone" hidden>
+      {{ icon('box') }}<strong></strong><p></p><button class="border" id="shelfReset">清除筛选</button>
+    </div>
+    <div id="shelfFoot">
+      <span id="shelfCount" aria-live="polite"></span>
+      <div id="shelfPages">
+        <button aria-label="上一页" class="plain" id="shelfPrev">{{ icon('chevron-right') }}</button>
+        <span id="shelfPage"></span>
+        <button aria-label="下一页" class="plain" id="shelfNext">{{ icon('chevron-right') }}</button>
+      </div>
+    </div>
+  </div>
+  <div id="shelfDetail" aria-label="所选版本">
+    <div id="shelfBlank">{{ icon('layers-3') }}<span>选择一组模型查看版本</span></div>
+    <div id="shelfSelection" hidden>
+      <button id="shelfBack" class="plain">{{ icon('arrow-left') }}返回模型库</button>
+      <div id="shelfFocus">
+        <button class="plain" id="shelfPeekImage" aria-label="放大预览" title="放大预览"><img id="shelfThumb" alt="">{{ icon('maximize-2') }}</button>
+        <div>
+          <span id="shelfKind"></span>
+          <h3 id="shelfTitle"></h3>
+          <span id="shelfDate"></span>
+        </div>
+        <button id="shelfStar" class="plain" aria-label="收藏版本" aria-pressed="false">{{ icon('star') }}</button>
+      </div>
+      <div id="shelfMeta"></div>
+      <div id="shelfNotes">
+        <p id="shelfNote" hidden></p>
+        <div id="shelfTags"></div>
+        <button id="shelfPeek" class="plain" aria-haspopup="dialog">{{ icon('scan-eye') }}<span>三维预览</span></button>
+        <button id="shelfEdit" class="plain" aria-haspopup="dialog">{{ icon('notebook-pen') }}版本详情与标签</button>
+      </div>
+      <div id="shelfActions">
+        <button id="shelfOpen" class="dark">{{ icon('arrow-up-right') }}打开版本</button>
+        <a id="shelfPack" class="border" download>{{ icon('file-archive') }}设计包</a>
+        <button id="shelfCompare" class="border" title="对比同源模型" aria-label="同源对比">{{ icon('columns-2') }}</button>
+      </div>
+      <div id="shelfTabs">
+        <button id="shelfLineage" aria-pressed="true">{{ icon('git-branch') }}同源版本<span></span></button>
+        <button id="shelfFilesTab" aria-pressed="false">{{ icon('file-box') }}本版文件<span></span></button>
+      </div>
+      <div id="shelfVersions" aria-label="版本关系"></div>
+      <div id="shelfFiles" hidden></div>
+      <div id="shelfSpace">
+        <div><span>{{ icon('hard-drive') }}同源占用</span><b></b></div>
+        <div id="spaceMeter" aria-hidden="true"></div>
+        <div id="spaceParts"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<template id="shelfCard">
+  <button type="button" class="assetCard" aria-pressed="false">
+    <span class="assetShot">
+      <img loading="lazy" alt="">
+      <span class="assetState"></span>
+      <span class="assetStar" hidden>{{ icon("star") }}</span>
+      <span class="assetFormat"></span>
+    </span>
+    <span class="assetText">
+      <span class="assetLabel"></span>
+      <span class="assetSpecs"></span>
+      <span class="assetBottom"><span></span><small></small></span>
+    </span>
+  </button>
+</template>

@@ -1,0 +1,28 @@
+<dialog id="shelfQuick" aria-labelledby="peekTitle">
+  <div class="heading">
+    <h2 id="peekTitle"><i class="slash"></i>模型预览</h2>
+    <div class="peekChoices">
+      <button type="button" id="peekPrev" class="plain" aria-label="上一个版本" title="上一个版本">{{ icon('chevron-right') }}</button>
+      <select id="peekVersion" aria-label="选择同源版本"></select>
+      <button type="button" id="peekNext" class="plain" aria-label="下一个版本" title="下一个版本">{{ icon('chevron-right') }}</button>
+    </div>
+    <button type="button" class="plain close" aria-label="关闭预览">{{ icon("x") }}</button>
+  </div>
+  <div id="peekStage">
+    <div id="peekHost"></div>
+    <img id="peekPicture" alt="" hidden>
+    <div id="peekHint" role="status">正在准备模型…</div>
+    <div id="peekStats" hidden></div>
+    <div id="peekBar" hidden>
+      <button type="button" id="peekSpin" aria-pressed="false" title="旋转  R" aria-label="自动旋转">{{ icon('rotate-3d') }}<span>旋转</span></button>
+      <button type="button" id="peekWire" aria-pressed="false" title="线框  W" aria-label="显示线框">{{ icon('waypoints') }}<span>线框</span></button>
+      <button type="button" id="peekGrid" aria-pressed="true" title="地台  G" aria-label="显示地台">{{ icon('grid-3x3') }}<span>地台</span></button>
+      <button type="button" id="peekReset" title="复位  0" aria-label="恢复初始视角">{{ icon('focus') }}<span>复位</span></button>
+    </div>
+  </div>
+  <div id="peekBottom">
+    <select id="peekFile" aria-label="预览文件"></select>
+    <a id="peekDownload" class="border" aria-label="下载预览文件" download>{{ icon('download') }}<span>下载此文件</span></a>
+    <button type="button" id="peekOpen" class="dark">{{ icon('arrow-up-right') }}打开版本</button>
+  </div>
+</dialog>

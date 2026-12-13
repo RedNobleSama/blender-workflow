@@ -43,6 +43,8 @@ def test_version_workflow(tmp_path, monkeypatch):
         return glb(points, faces, change=scene)
 
     sample = parent(tmp_path, tetrahedron(V))
+    picture(sample.folder / "preview.png", 5)
+    sample.persist(files=sample.media())
     choices = []
     for size in (40, 80):
         job = workflow.Job.refine(
@@ -93,7 +95,7 @@ def test_version_workflow(tmp_path, monkeypatch):
                 check=False,
                 capture_output=True,
                 text=True,
-                timeout=150,
+                timeout=200,
             )
             assert run.returncode == 0, run.stdout + run.stderr
         finally:
@@ -120,4 +122,5 @@ def test_version_workflow(tmp_path, monkeypatch):
     assert workflow.read_job(selected)["status"] == "review"
     assert (selected / "source.png").read_bytes() == (batch.folder / "candidate-3.png").read_bytes()
     assert library.annotation(choices[-1].folder)["favorite"] is True
+    assert library.annotation(choices[-1].folder)["tags"] == ["试印", "PLA Basic"]
     assert library.annotation(sample.folder)["revision"] == 0

@@ -22,7 +22,7 @@ try {
     serviceWorkers: 'block',
   });
   const errors = [];
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(18000);
   page.on('pageerror', (e) => errors.push(e.message));
   await page.route('**/*', (route) => {
     const req = route.request(),
@@ -217,6 +217,7 @@ try {
   const row = '.libraryRow[data-job="' + large + '"]';
   await click(row + ' .editVersion');
   await get('#versionName').fill('原面数 · 80 mm');
+  await get('#versionTags').fill('试印、PLA Basic，pla basic');
   await get('#versionNote').fill('薄处复核');
   await get('#versionFavorite').check();
   await click('#saveVersion');
@@ -525,6 +526,139 @@ try {
   await click(card('refine'));
   assert.equal(await get('#gMm').inputValue(), '76.5');
   await page.keyboard.press('Escape');
+  // Model shelf and history share revisions, filters affect the same version.
+  await page.goto(origin + '/?assets=1#' + large);
+  await visible('#shelf');
+  const asset = '.assetCard[data-id="' + original + '"]';
+  await visible(asset);
+  const cards = await get('.assetCard').evaluateAll((list) =>
+    list.map((e) => e.getBoundingClientRect().toJSON()),
+  );
+  assert(cards.length >= 4);
+  assert(
+    cards.every(
+      (a, i) =>
+        a.width >= 135 &&
+        a.left >= 0 &&
+        a.right <= 390 &&
+        cards
+          .slice(0, i)
+          .every(
+            (b) => a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom,
+          ),
+    ),
+  );
+  await get('#shelfTag').selectOption('pla basic');
+  assert.equal(await get('.assetCard').count(), 1);
+  await click(asset);
+  await visible('#shelfBack');
+  assert.equal(await get('#shelfTitle').innerText(), '原面数 · 80 mm');
+  assert.equal(await get('#shelfTags button').count(), 2);
+  assert.equal(await get('.assetVersion').count(), 3);
+  assert(await get('#shelfCompare').isEnabled());
+  await click('#shelfPeek');
+  const view3d = '#shelfQuick[data-view="3d"]';
+  await visible(view3d);
+  assert.equal(await get('#peekVersion').inputValue(), large);
+  await click('#peekWire');
+  assert.equal(await get('#peekWire').getAttribute('aria-pressed'), 'true');
+  await get('#peekVersion').selectOption(small);
+  await visible(view3d);
+  assert.match(await get('#peekStats').innerText(), /20 × 30 × 40 mm/);
+  assert.equal(await get('#peekWire').getAttribute('aria-pressed'), 'false');
+  // Corrupt 3D media falls back to a real PNG from that same version.
+  const originalFile = origin + '/files/' + original + '/model.glb';
+  await page.route(originalFile, (r) => r.fulfill({ body: 'broken' }), { times: 1 });
+  await get('#peekVersion').selectOption(original);
+  await visible('#shelfQuick[data-view="image"]');
+  assert.match(await get('#peekStats').innerText(), /三维预览不可用/);
+  assert.equal(await get('#peekFile').inputValue(), 'preview.png');
+  // A late 3D response must not replace the image selected in the meantime.
+  let delayed;
+  await page.route(
+    originalFile,
+    (r) => {
+      delayed = r;
+    },
+    { times: 1 },
+  );
+  const req = page.waitForRequest(originalFile);
+  await get('#peekFile').selectOption('model.glb');
+  await req;
+  await get('#peekFile').selectOption('preview.png');
+  await visible('#shelfQuick[data-view="image"]');
+  await delayed.fulfill({ body: 'late' });
+  assert.equal(await get('#peekFile').inputValue(), 'preview.png');
+  await get('#peekVersion').selectOption(large);
+  await visible(view3d);
+  await page.keyboard.press('Escape');
+  await visible('#shelfBack');
+  await click('#shelfFilesTab');
+  await visible('#shelfFiles a[href*="model.glb"]');
+  assert(await get('#shelfPack').isHidden());
+  await page.keyboard.press('Escape');
+  await visible('#shelfSearch');
+  assert.equal(await get('#shelfTag').inputValue(), 'pla basic');
+  await get('#shelfSource').selectOption('views');
+  await visible('#shelfNone');
+  await click('#shelfReset');
+  await page.setViewportSize({ width: 1380, height: 840 });
+  await click('#shelfStates [data-state=star]');
+  assert.equal(await get('.assetCard').count(), 1);
+  await click(asset);
+  await click('#shelfLineage');
+  await click('.assetVersion[data-id="' + small + '"]');
+  await click('#shelfEdit');
+  await click('#familyJump');
+  assert.equal(await get('#historyMode').inputValue(), 'family');
+  assert.equal(await get('.record').count(), 3);
+  await get('#historySearch').fill('pla basic');
+  assert.equal(await get('.record').count(), 1);
+  await click('#switchLibrary');
+  await visible('#shelfSearch');
+  await click(asset);
+  await click('.assetVersion[data-id="' + small + '"]');
+  await click('#shelfOpen');
+  await page.waitForURL((url) => url.hash === '#' + small);
+  // Exercise cross-page selection without creating another 50 job directories.
+  await page.route(origin + '/api/jobs?scope=history', async (r) => {
+    const response = await r.fetch();
+    const data = await response.json();
+    data.skipped = ['20260201-201530-abc123'];
+    const src = data.jobs.find((j) => j.id === small);
+    data.jobs = [
+      ...Array.from({ length: 50 }, (_, i) => ({
+        ...src,
+        parent: null,
+        id: 'series-' + i,
+        created: src.created + 100 + i,
+        title: '分页样件 ' + i,
+        files: [],
+        file_sizes: {},
+        size_bytes: 0,
+      })),
+      { ...src, parent: null },
+    ];
+    await r.fulfill({ response, json: data });
+  });
+  await click('#openShelf');
+  await visible('#shelfPages');
+  await click('#historySkipped summary');
+  await visible('#historySkipped code');
+  assert.equal(await get('#historySkipped code').innerText(), '20260201-201530-abc123');
+  await click('#historySkipped summary');
+  assert.equal(await get('#shelfPage').innerText(), '3 / 3');
+  assert.equal(await get('.assetCard[aria-pressed=true]').getAttribute('data-id'), small);
+  assert(await get('#shelfNext').isDisabled());
+  await click('#shelfPrev');
+  assert.equal(await get('.assetCard').count(), 24);
+  assert.equal(await get('#shelfPage').innerText(), '2 / 3');
+  await get('#shelfSearch').fill('分页样件 49');
+  assert.equal(await get('.assetCard').count(), 1);
+  assert(await get('#shelfPages').isHidden());
+  await click('#shelfClear');
+  assert.equal(await get('#shelfPage').innerText(), '1 / 3');
+  assert(await get('#shelfPrev').isDisabled());
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

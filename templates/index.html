@@ -10,14 +10,16 @@
 <link rel="stylesheet" href="/static/style.css?v=3">
 <link rel="stylesheet" href="/static/flow.css?v=3">
 <link rel="stylesheet" href="/static/finish.css?v=11">
-<link rel="stylesheet" href="/static/library.css?v=10">
+<link rel="stylesheet" href="/static/library.css?v=17">
 <link rel="stylesheet" href="/static/candidates.css?v=8">
 <link rel="stylesheet" href="/static/sheet.css?v=9">
 <link rel="stylesheet" href="/static/outline.css?v=13">
 <link rel="stylesheet" href="/static/hull.css?v=14">
 <link rel="stylesheet" href="/static/repair.css?v=15">
 <link rel="stylesheet" href="/static/graph.css?v=16">
-<script type="module" src="/static/app.js?v=16"></script>
+<link rel="stylesheet" href="/static/assets.css?v=17">
+<link rel="stylesheet" href="/static/peek.css?v=17">
+<script type="module" src="/static/app.js?v=17"></script>
 </head>
 <body>
 <header>
@@ -27,6 +29,7 @@
   <button id="health" class="plain" title="检查本地环境" aria-label="本地运行环境"><i></i><span>本地环境</span></button>
   <span class="divider" aria-hidden="true"></span>
   <button id="importMesh" class="border">{{ icon('file-up') }}导入网格</button>
+  <button id="openShelf" class="border" title="模型库  L" aria-label="模型库" aria-haspopup="dialog">{{ icon('grid-2x2') }}<span>模型库</span></button>
   <button id="history" class="border">{{ icon('history') }}生成记录</button>
   <button class="square" id="keys" aria-label="操作指南和快捷键" title="操作指南和快捷键  ?">{{ icon('keyboard') }}</button>
 </header>
@@ -337,25 +340,38 @@
   <div class="heading"><h2 id="keyTitle">视图操作</h2><button class="plain close" aria-label="关闭">{{ icon("x") }}</button></div>
   <p>拖动模型旋转视角，滚动鼠标滚轮或双指缩放。地台、线框和视角只影响预览。</p>
   <dl>
-    {% for label, key in [('自动旋转','R'), ('切换线框','W'), ('显示或隐藏地台','G'), ('恢复初始视角','0'), ('查看模型六面图','V'), ('工作流画布','E'), ('切换全屏','F'), ('操作指南','?')] %}
+    {% for label, key in [('自动旋转','R'), ('切换线框','W'), ('显示或隐藏地台','G'), ('恢复初始视角','0'), ('查看模型六面图','V'), ('工作流画布','E'), ('模型库','L'), ('切换全屏','F'), ('操作指南','?')] %}
     <div><dt>{{ label }}</dt><dd><kbd>{{ key }}</kbd></dd></div>
     {% endfor %}
   </dl>
 </dialog>
 <dialog id="drawer" aria-labelledby="libraryHeading">
-  <div class="heading"><h2 id="libraryHeading">生成记录</h2><span id="queueSummary"></span><button class="plain close" aria-label="关闭">{{ icon("x") }}</button></div>
+  <div class="heading" id="libraryTop">
+    <h2 id="libraryHeading">生成记录</h2>
+    <span id="shelfSummary" hidden></span><span id="queueSummary"></span>
+    <button id="switchLibrary" class="border">{{ icon('grid-2x2') }}<span>模型库</span></button>
+    <button id="shelfRefresh" hidden class="plain" title="重新读取任务和文件" aria-label="刷新模型库">{{ icon('refresh-cw') }}</button>
+    <button class="plain close" aria-label="关闭">{{ icon("x") }}</button>
+  </div>
   <div id="historyFilters">
-    <label>{{ icon('search') }}<input type="search" id="historySearch" aria-label="搜索生成记录" placeholder="搜索名称、提示词、备注或编号"></label>
+    <label>{{ icon('search') }}<input type="search" id="historySearch" aria-label="搜索生成记录" placeholder="搜索名称、标签、备注或编号"></label>
     <select id="historyMode" aria-label="筛选记录"><option value="all">全部记录</option><option value="favorite">我的收藏</option><option value="open">未完成</option><option value="retrieve">有云端回执</option><option value="candidates">多张选图</option><option value="hull">三视图</option><option value="mesh">已有模型</option><option value="finish">修整版本</option><option value="repair">修复版本</option><option value="texture">已有贴图</option><option value="print">打印文件</option><option value="family">同一来源</option></select>
   </div>
   <div id="historyInfo">
     <span id="fileUsage" aria-live="polite"></span>
     <button class="plain" id="compareGroup" aria-haspopup="dialog">{{ icon('columns-2') }}同源对比</button>
   </div>
+  <details id="historySkipped" hidden>
+    <summary></summary>
+    <p>原文件已保留。请检查这些任务目录的 job.json 和读取权限，或从备份恢复到独立目录。</p>
+    <code></code>
+  </details>
   <p id="historyError" role="alert" hidden></p>
   <div id="jobs"></div>
+  {% include "assets.html" %}
 </dialog>
 {% include 'library.html' %}
+{% include 'peek.html' %}
 <dialog id="meshDialog" aria-labelledby="meshHeading">
   <div class="heading"><h2 id="meshHeading">导入网格</h2><button class="plain close" aria-label="关闭">{{ icon("x") }}</button></div>
   <p>在本机用 Blender 整理网格、渲染并导出模型。导入 Forma ZIP 还能保留参考图和抠图。</p>
