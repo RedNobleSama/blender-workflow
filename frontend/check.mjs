@@ -1,8 +1,8 @@
-// Called by tests/test_browser.py with a temporary loopback server and three models.
+// Called by tests/test_browser.py with a loopback server, three models and a set of reference images.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
-const [executablePath, origin, original, small, large] = process.argv.slice(2);
+const [executablePath, origin, original, small, large, batch] = process.argv.slice(2);
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 const browser = await chromium.launch({
   executablePath,
@@ -28,7 +28,9 @@ try {
     if (['data:', 'blob:'].includes(u.protocol)) return route.continue();
     if (
       u.origin === origin &&
-      (req.method() === 'GET' || u.pathname === '/api/jobs/' + large + '/annotation')
+      (req.method() === 'GET' ||
+        u.pathname === '/api/jobs/' + large + '/annotation' ||
+        u.pathname === '/api/jobs/' + batch + '/continue')
     )
       return route.continue();
     errors.push(req.method() + ' ' + u.pathname);
@@ -89,6 +91,44 @@ try {
   await page.reload();
   await visible('#tools');
   assert.equal(await get('#title').innerText(), '原面数 · 80 mm');
+  await click('#history');
+  await get('#historyMode').selectOption('candidates');
+  assert.equal(await get('.record').count(), 1);
+  await click('.record[data-job="' + batch + '"]');
+  await visible('#candidateGrid');
+  await click('.candidate[data-index="2"]');
+  await click('#viewOne');
+  await visible('#photo');
+  assert.match(await get('#photo').getAttribute('src'), /candidate-2\.png$/);
+  await click('#nextChoice');
+  await click('#applyChoice');
+  assert.equal(await get('#seed').inputValue(), '1');
+  await click('#newCandidates');
+  await click('#batchCounts [data-count="3"]');
+  assert.match(await get('#batchSeeds').innerText(), /1 \/ 2 \/ 3/);
+  await page.keyboard.press('Escape');
+  await click('#viewAll');
+  await visible('#choiceBar');
+  assert(await get('#choiceBar').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  assert(await get('#candidateGrid').evaluate((el) => el.scrollHeight <= el.clientHeight + 1));
+  await page.setViewportSize({ width: 1300, height: 800 });
+  await click('#reuse');
+  await click('.candidate[data-index="1"]');
+  assert.match(await get('#thumb').getAttribute('src'), /source\.png$/);
+  await click('.candidate[data-index="3"]');
+  assert.match(await get('#thumb').getAttribute('src'), /candidate-3\.png$/);
+  await click('#flowDetails');
+  await visible('#prepareMask');
+  assert.match(await get('#detailPreview img').getAttribute('src'), /candidate-3\.png$/);
+  assert.equal(await get('#detailFiles a').count(), 4);
+  await click('#prepareMask');
+  await visible('#flow[data-state="review"]');
+  assert(await get('#candidateGrid').isHidden());
+  await visible('#tabs');
+  await click('#flowDetails');
+  await click('#parentJob');
+  await visible('#candidateGrid');
+  assert.equal(await get('.candidate[aria-pressed="true"]').getAttribute('data-index'), '3');
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

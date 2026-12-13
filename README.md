@@ -1,14 +1,15 @@
-# Forma · 造物工坊 v0.4.0
+# Forma · 造物工坊 v0.5.0
 
 把中文或英文描述、单张图片或带顶点色的网格变为可编辑的 Blender 工程。可以全程本机运行，也可以把 Stable Diffusion 生图、TripoSR 重建交给 Colab。Blender 整理、渲染和导出在本机完成。
 
-[当前进度、优先级与拓竹需求池](ROADMAP.md) · [整理与对比版本](#整理与对比版本) · [修整模型与准备打印](#修整模型与准备打印) · [安装和开发](#重新安装与开发)
+[当前进度、优先级与拓竹需求池](ROADMAP.md) · [多张选图](#多张选图) · [整理与对比版本](#整理与对比版本) · [修整模型与准备打印](#修整模型与准备打印) · [安装和开发](#重新安装与开发)
 
 | 可用条件 | 推荐入口 | 如何拿到模型 |
 | --- | --- | --- |
 | 本机有 Blender，想使用 Colab GPU | [独立 3D 笔记本](colab/Generate_3D.ipynb) | 在笔记本中生图或上传图片，重建后下载 ZIP，回到 [工作台](http://127.0.0.1:8765/) 点「导入网格」 |
 | 已有 Forma ZIP 或彩色 PLY | 工作台右上角「导入网格」 | 直接在 Blender 生成工程和 GLB，无需模型推理 |
 | 已有可用 H3 算力端 | [H3 联动笔记本](colab/H3_Forma.ipynb) | 在工作台独立选择生图和重建位置，结果自动回传 |
+| 想先挑选造型 | 填写提示词，点「多张选图」 | 检查总步数，先生成 2 至 4 张图。选一张检查抠图或建模 |
 | 全程在本机运行 | 「本地 CPU」或「参考图片」 | 保持「重建位置」为本机 CPU |
 | 已生成模型，准备打印 | 「生成记录」选择已有模型，点「修整与打印」 | 检查部件、朝向和毫米尺寸。另存新版，用 Bambu Studio 导入 3MF 或 STL |
 
@@ -26,7 +27,16 @@ cd ~/Projects/blender-workflow
 1. 在「本地 CPU」或「Colab GPU」中写一个物体的外形、颜色和材质。也可以切换到「参考图片」，放入一张 PNG、JPG 或 WebP。
 2. 第一次建议先点「仅生成参考图」或「仅用 Colab 生图」。检查主体有没有被切掉、多出部件或与背景粘连。满意后点「用此图建模」，也可以直接点「生成模型」跑完整流程。
 3. 选择「三维重建」和 128³ 试稿。满意后，可以在「流程详情」中直接复用抠图，以 192³ 重建。通过鼠标拖动旋转，滚轮缩放，底部按钮可以自动旋转、看线框、重置视角。
-4. 点击「Blender」进入编辑，或从「导出」下载工程、GLB 和中间结果。生成记录保留在项目的 `runs/` 目录。首页加载最近 60 条，「生成记录」可搜索全部任务，按同一来源、已有模型、修整版本、基础色贴图或打印文件筛选。打开修整版时左侧会尝试还原上一条生成记录的输入。再次提交会新建目录。
+4. 点击「Blender」进入编辑，或从「导出」下载工程、GLB 和中间结果。生成记录保留在项目的 `runs/` 目录。首页加载最近 60 条，「生成记录」可搜索全部任务，按同一来源、多张选图、已有模型、修整版本、基础色贴图或打印文件筛选。打开修整版时左侧会尝试还原上一条生成记录的输入。再次提交会新建目录。
+
+## 多张选图
+
+1. 写好提示词，点「多张选图」。选择 2、3 或 4 张，确认设备、总采样步数和种子。种子留空将随机选取起点，后续逐张加 1，超过 4294967295 回到 0。一次只运行一个生图任务组，暂不抠图或启动 Blender。
+2. 本机只加载一次 SD，工作流显示累计采样步数。选用 H3 时会按顺序向算力端提交对应数量的独立请求，显示当前阶段和已回传张数。需要考虑多次计算的用量。「停止等待」后不会发起下一张，已提交的远程计算可能仍会继续。独立笔记本的参数 JSON 仍是单张。
+3. 完整图片逐张显示。点击选择，双击或点「单张查看」放大，用左右按钮换图。顶部下载当前选择。「套用参数」会把该图的提示词、种子和采样参数填回左侧，不会发起任务。
+4. 完成或停止后点「用第 N 张建模」，确认建模方式并点击「生成模型」。也可从「流程详情」直接检查所选图的抠图。选择的文件会原样复制到新任务。可多次返回候选组尝试不同图片，子任务保留选图序号和种子。失败或取消时只能选择已完成的图。
+
+**关于多视图**　几张候选图是独立方案，外形和视角可能不同。每次重建只使用其中一张。想检查推断出的模型背面，请在三维视窗旋转查看。
 
 ## 可视化工作流
 
@@ -199,6 +209,12 @@ H3 默认 SD 1.5 与独立笔记本中的 DreamShaper 8 使用不同权重，采
 ./studio run --prompt '一个可爱的橘色小狐狸，白色的肚子，黏土玩具' \
   --seed 103 --steps 5 --mode image
 
+# 先生成 4 张图，再选第 2 张抠图。请替换两处任务编号
+./studio run --mode image --candidates 4 --seed 102 --steps 5 \
+  --prompt '一个可爱的橘色小狐狸，白色的肚子，黏土玩具'
+./studio run --from-job '候选组任务编号' --start cutout --candidate 2 --review
+./studio run --from-job '抠图任务编号' --start reconstruct --resolution 128
+
 # 替换路径为自己的参考图
 ./studio run --image ./reference.png --mode tripo --resolution 128
 ./studio run --image ./reference.png --mode quick
@@ -238,6 +254,7 @@ JOB_ID=20260101-120000-abcdef
 | 文件 | 内容 |
 | --- | --- |
 | `source.png` | SD 成图或经过尺寸和方向标准化的上传图片 |
+| `candidate-2.png` 至 `candidate-4.png` | 多张选图的其他结果。首张为 `source.png`，选定后新任务的 `source.png` 是所选图片 |
 | `cutout.png` | 抠图并居中后的透明 PNG。已有透明通道时优先沿用 |
 | `mask.png` | 新版抠图保存的原始尺寸灰度蒙版，编辑时与 `source.png` 对齐 |
 | `raw.ply` | TripoSR 重建或从文件导入的彩色网格 |
@@ -275,6 +292,7 @@ bash scripts/setup.sh
 - `colab/forma_3d.py` 是两种笔记本共用的推理代码。改动后运行 `.venv/bin/python colab/build_3d_notebook.py` 和 `.venv/bin/python colab/build_h3_notebook.py`。后者基于相邻 H3 项目的已校验模板构建。生成后的笔记本可单独上传运行。
 - `pipeline/mesh_input.py` 负责校验和导入。运行 `FORMA_TEST_TRIPOSR=1 .venv/bin/python -m pytest -q` 可额外执行真实离线重建测试。
 - `pipeline/colab.py` 调用 H3 的连接检测、任务队列、图片及网格传输。通过 `tests/fake_colab.py` 在回环地址验证 H3 接口，不使用用户现有任务或访问令牌。
+- `pipeline/candidates.py` 与 `static/candidates.js` 管理选图。表单 `POST /api/jobs` 使用 `mode=image` 和 `candidates=2..4`。进入建模用 `POST /api/jobs/<id>/continue`，提供 `start=cutout` 和从 1 开始的 `candidate`，可加 `review=1`。服务端仅接收序号，校验已发布的图片。
 - `pipeline/progress.py` 计算真实阶段进度，`pipeline/worker.py` 读取子进程事件并响应取消。`pipeline/checkpoints.py` 校验所需文件并复制到独立版本。服务端提供 `GET /api/jobs/<id>`、`POST /api/jobs/<id>/cancel`、`POST /api/jobs/<id>/continue`。所有写操作仍需要页面的 `X-Studio` 令牌。
 - `pipeline/geometry.py` 读取本项目导出的单物体 GLB，`pipeline/finish.py` 校验部件与尺寸，`pipeline/blender_finish.py` 在 Blender 中完成修整，`pipeline/printing.py` 写入二进制 STL 和 3MF。网页先请求 `GET /api/jobs/<id>/inspect`，再向 `POST /api/jobs/<id>/finish` 发送 JSON。接口的 `keep` 使用从 0 开始的部件 ID，`digest` 必须与检查结果一致。成功后返回新的队列任务。仅 `POST /api/jobs/<id>/open-bambu` 触发桌面程序。
 - 在已装对应可选运行环境时，`FORMA_TEST_BAMBU=1 FORMA_TEST_TRIPOSR=1 .venv/bin/python -m pytest -q` 增加 Bambu Studio 文件解析和本机三维推理检查。常规测试可在干净副本通过 `uv sync --frozen --python 3.12` 后执行，不要求下载模型权重。
@@ -287,7 +305,7 @@ bash scripts/setup.sh
 
 ### 可选浏览器回归
 
-使用 Node.js 20 及以上版本和本机 Chrome 或 Chromium。浏览器用临时任务、两个实际尺寸不同的四面体和一个随机回环端口验证版本操作。测试不读取工作台的历史记录，也不依赖权重或 Blender。浏览器路径不在 PATH 时可显式设置 `FORMA_CHROME`。
+使用 Node.js 20 及以上版本和本机 Chrome 或 Chromium。浏览器用临时任务、四张测试参考图、两个实际尺寸不同的四面体和一个随机回环端口验证选图、抠图与版本操作。测试不读取工作台的历史记录，也不依赖权重或 Blender。浏览器路径不在 PATH 时可显式设置 `FORMA_CHROME`。
 
 ```bash
 (cd frontend && npm ci && npm run build)

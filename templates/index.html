@@ -11,7 +11,8 @@
 <link rel="stylesheet" href="/static/flow.css?v=3">
 <link rel="stylesheet" href="/static/finish.css?v=7">
 <link rel="stylesheet" href="/static/library.css?v=7">
-<script type="module" src="/static/app.js?v=7"></script>
+<link rel="stylesheet" href="/static/candidates.css?v=8">
+<script type="module" src="/static/app.js?v=8"></script>
 </head>
 <body>
 <header>
@@ -102,7 +103,10 @@
     </div>
     <div class="create">
       <button id="generate" class="primary">{{ icon("sparkles") }}<span>生成模型</span><i aria-hidden="true"></i></button>
-      <button id="imageOnly" class="plain">{{ icon("image") }}仅生成参考图</button>
+      <div id="imageChoices">
+        <button id="imageOnly" class="plain">{{ icon("image") }}仅生成参考图</button>
+        <button id="newCandidates" class="plain" aria-haspopup="dialog" title="先生成 2 到 4 张参考图，再选图建模">{{ icon('grid-2x2') }}多张选图</button>
+      </div>
     </div>
   </aside>
   <article>
@@ -113,6 +117,13 @@
         <div class="dividerTrack"></div>
         <input id="split" type="range" min="0" max="100" value="50" aria-label="修整前后分界线">
         <span class="oldSide">修整前</span><span class="newSide">修整后</span>
+      </div>
+      <div id="candidateGrid" hidden aria-label="候选参考图" role="group"></div>
+      <div id="choiceBar" hidden>
+        <button class="plain" id="prevChoice" title="上一张" aria-label="上一张候选图">{{ icon('arrow-left') }}</button>
+        <output id="chosenLabel"></output>
+        <button class="plain" id="nextChoice" title="下一张" aria-label="下一张候选图">{{ icon('arrow-right') }}</button>
+        <button class="plain" id="applyChoice" title="恢复此图的提示词、种子和采样参数">{{ icon('copy') }}套用参数</button>
       </div>
       <div id="still" hidden>
         <figure id="pairedSource" hidden><img id="sourcePhoto" alt="原始参考图"><figcaption>原始参考图</figcaption></figure>
@@ -138,6 +149,10 @@
           <button id="compareVersion" aria-pressed="false" hidden>{{ icon("columns-2") }}对比</button>
           <button data-file="basecolor.png" hidden>{{ icon("palette") }}基础色</button>
           <button data-file="preview.png">{{ icon("aperture") }}渲染图</button>
+        </div>
+        <div id="choiceNav" class="tabs" role="group" aria-label="候选图区" hidden>
+          <button id="viewAll" aria-pressed="true">{{ icon('grid-2x2') }}全部候选</button>
+          <button id="viewOne" aria-pressed="false">{{ icon('maximize') }}单张查看</button>
         </div>
         <div class="stageActions">
           <button class="square" id="capture" aria-label="保存三维视图" title="保存三维视图为 PNG" hidden>{{ icon("camera") }}</button>
@@ -210,6 +225,7 @@
   </article>
 </main>
 {% include "finish.html" %}
+{% include "candidates.html" %}
 <dialog id="flowDialog" aria-labelledby="flowTitle">
   <div class="heading">
     <h2 id="flowTitle">工作流详情</h2>
@@ -294,7 +310,7 @@
   <div class="heading"><h2 id="libraryHeading">生成记录</h2><span id="queueSummary"></span><button class="plain close" aria-label="关闭">{{ icon("x") }}</button></div>
   <div id="historyFilters">
     <label>{{ icon('search') }}<input type="search" id="historySearch" aria-label="搜索生成记录" placeholder="搜索名称、提示词、备注或编号"></label>
-    <select id="historyMode" aria-label="筛选记录"><option value="all">全部记录</option><option value="favorite">我的收藏</option><option value="open">未完成</option><option value="mesh">已有模型</option><option value="finish">修整版本</option><option value="texture">已有贴图</option><option value="print">打印文件</option><option value="family">同一来源</option></select>
+    <select id="historyMode" aria-label="筛选记录"><option value="all">全部记录</option><option value="favorite">我的收藏</option><option value="open">未完成</option><option value="candidates">多张选图</option><option value="mesh">已有模型</option><option value="finish">修整版本</option><option value="texture">已有贴图</option><option value="print">打印文件</option><option value="family">同一来源</option></select>
   </div>
   <div id="historyInfo">
     <span id="fileUsage" aria-live="polite"></span>

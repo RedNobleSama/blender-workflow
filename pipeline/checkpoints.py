@@ -59,7 +59,7 @@ def _read_mask(stream, size, out):
         raise ValueError("无法读取 PNG 蒙版。") from exc
 
 
-def restore(previous: dict, folder: Path, start: str, mode: str, mask=None) -> dict:
+def restore(previous: dict, folder: Path, start: str, mode: str, mask=None, choice=None) -> dict:
     """Caller validated the job ID. Never take paths or stage lists from the browser."""
     if previous["status"] in {"queued", "running"}:
         raise ValueError("任务还在运行，请在停止或完成后再继续。")
@@ -86,7 +86,7 @@ def restore(previous: dict, folder: Path, start: str, mode: str, mask=None) -> d
             stages.insert(0, "reconstruct")
         if start == "cutout":
             stages.insert(0, "cutout")
-    source = "source.png"
+    source = choice["file"] if choice else "source.png"
     cut = "cutout.png"
     raw = "raw.ply"
     required = (
@@ -95,6 +95,8 @@ def restore(previous: dict, folder: Path, start: str, mode: str, mask=None) -> d
     if not published(required):
         raise ValueError(f"原任务缺少已完成的 {required}，请从更早的步骤继续。")
     info = {"stages": stages, "reused": [], "resume_from": start}
+    if choice:
+        info["choice"] = choice
     if required == raw:
         # Do not let a renamed ZIP reintroduce its own reference images.
         with (old / raw).open("rb") as stream:
@@ -114,7 +116,7 @@ def restore(previous: dict, folder: Path, start: str, mode: str, mask=None) -> d
             if name == required:
                 raise
             return None
-        shutil.copyfile(old / name, folder / name)
+        shutil.copyfile(old / name, folder / ("source.png" if name == source else name))
         return size
 
     size = copy_image(source)

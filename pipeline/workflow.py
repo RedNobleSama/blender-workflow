@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import audit, colab, finish, printing, progress, texture, worker
+from . import audit, candidates, colab, finish, printing, progress, texture, worker
 from .checkpoints import restore
 from .mesh_input import import_mesh
 from .prepare import EXCLUDE, ROOT, SEGMENTER, STYLE, TRANSLATOR, cutout, english, save_input
@@ -109,6 +109,7 @@ class Options:
     cfg: float | None = None
     reconstruction: str = "local"
     review: bool = False
+    candidates: int = 1
 
     def recipe(self) -> dict:
         prompt = english(self.prompt)
@@ -124,6 +125,10 @@ class Options:
         }
 
     def validate(self, has_input: bool):
+        if type(self.candidates) is not int or not 1 <= self.candidates <= 4:
+            raise ValueError("候选数量应为 1 至 4 张。")
+        if self.candidates > 1 and (self.mode != "image" or has_input):
+            raise ValueError("请先使用文字生成多张参考图，选好一张后再建模。")
         self.prompt = self.prompt.strip()
         self.negative = self.negative.strip()
         if self.review and self.mode not in {"quick", "tripo"}:
@@ -166,10 +171,10 @@ class Options:
             self.steps = 25 if cloud else 6
         if self.seed is None:
             self.seed = secrets.randbelow(2**32)
-        if not 0 <= self.seed < 2**32:
+        if type(self.seed) is not int or not 0 <= self.seed < 2**32:
             raise ValueError("种子范围为 0 到 4294967295。")
         limit = 100 if cloud else 20
-        if not 1 <= self.steps <= limit:
+        if type(self.steps) is not int or not 1 <= self.steps <= limit:
             raise ValueError(f"采样步数应为 1 到 {limit}。")
         if self.resolution not in {96, 128, 192, 256}:
             raise ValueError("重建分辨率应为 96、128、192 或 256。")
@@ -202,6 +207,7 @@ class Job:
         mask=None,
         fill=85,
         finish_opts=None,
+        candidate=None,
     ):
         if previous is not None:
             if (
@@ -215,7 +221,7 @@ class Job:
                 raise ValueError("只支持在抠图后暂停。")
             if resume_from == "blender" and opts.reconstruction != "local":
                 raise ValueError("重新导出由本地 Blender 完成。")
-        elif resume_from or mask is not None:
+        elif resume_from or mask is not None or candidate is not None:
             raise ValueError("请指定原任务。")
         if not 55 <= fill <= 95:
             raise ValueError("主体占比应在 55% 到 95% 之间。")
@@ -243,11 +249,14 @@ class Job:
                 stages.append("reconstruct")
             stages.append("blender")
         info = {"stages": stages, "reused": [], "fill": fill, "mask_ready": False}
+        if opts.candidates > 1:
+            info["candidates"] = candidates.plan(opts.seed, opts.candidates)
         try:
             if finish_opts is not None:
                 info.update(finish.prepare_version(previous, self.folder, finish_opts))
             elif previous is not None:
-                info.update(restore(previous, self.folder, resume_from, opts.mode, mask))
+                choice = candidates.selected(previous, resume_from, candidate)
+                info.update(restore(previous, self.folder, resume_from, opts.mode, mask, choice))
             elif opts.mode == "mesh":
                 with source.open("rb") if isinstance(source, Path) else nullcontext(source) as file:
                     mesh = import_mesh(file, self.folder)
@@ -255,6 +264,10 @@ class Job:
                 info.update(mesh=mesh, stages=["blender"], reused=["mesh"])
             elif source is not None:
                 save_input(source, self.source)
+            # Carry the selected seed through mask edits, reconstruction and printing.
+            # Only the original selection is allowed to choose an input filename.
+            if previous and previous.get("choice") and "choice" not in info:
+                info["choice"] = previous["choice"].copy()
             self.log.touch()
             self.data = {
                 "id": stamp,
@@ -304,6 +317,7 @@ class Job:
         review=False,
         mask=None,
         fill=None,
+        candidate=None,
     ):
         original = previous["options"]
         if start == "blender" and mode != "quick":
@@ -337,10 +351,13 @@ class Job:
             previous=previous,
             resume_from=start,
             mask=mask,
+            candidate=candidate,
             fill=previous.get("fill", 85) if fill is None else fill,
         )
 
     def media(self):
+        if self.opts.candidates > 1:
+            return list(self.data["files"]) if hasattr(self, "data") else []
         media = MEDIA + FINISH_MEDIA if self.opts.mode == "finish" else MEDIA
         return [f for f in media if (self.folder / f).is_file()]
 
@@ -364,12 +381,17 @@ class Job:
         self.check()
 
     def run_command(self, args, timeout=1800):
+        def update(event):
+            if self.opts.candidates > 1:
+                event = candidates.local_event(self, event)
+            self.persist(activity=event)
+
         worker.run(
             args,
             self.data["stage"],
             self.log,
             timeout,
-            lambda event: self.persist(activity=event),
+            update,
             self.check,
         )
 
@@ -495,23 +517,37 @@ class Job:
             recipe = o.recipe()
             prompt, negative = recipe["prompt"], recipe["negative_prompt"]
             self.persist(sd_prompt=prompt, sd_negative=negative)
-            if o.provider == "colab":
-                colab.generate(recipe, self.source, self.target, self.remote_event)
-                return
-            self.run_command(
-                [
-                    SD,
-                    "pipeline/generate.py",
-                    f"--prompt={prompt}",
-                    f"--negative-prompt={negative}",
-                    "--seed",
-                    str(o.seed),
-                    "--steps",
-                    str(o.steps),
-                    "--output",
-                    self.source,
-                ]
-            )
+            extra = []
+            if o.candidates > 1:
+                for item in self.data["candidates"][1:]:
+                    extra.extend(["--extra-output", self.folder / item["file"]])
+            try:
+                if o.provider == "colab":
+                    if o.candidates > 1:
+                        candidates.remote(self, recipe, colab.generate)
+                    else:
+                        colab.generate(recipe, self.source, self.target, self.remote_event)
+                else:
+                    self.run_command(
+                        [
+                            SD,
+                            "pipeline/generate.py",
+                            f"--prompt={prompt}",
+                            f"--negative-prompt={negative}",
+                            "--seed",
+                            str(o.seed),
+                            "--steps",
+                            str(o.steps),
+                            "--output",
+                            self.source,
+                            *extra,
+                        ]
+                    )
+            finally:
+                if o.candidates > 1:
+                    candidates.publish(self)
+            if o.candidates > 1 and len(self.data["files"]) != o.candidates:
+                raise RuntimeError("未生成全部候选图，已保留完整结果。")
         elif stage == "cutout":
             edit = self.folder / ".edit.png"
             method = cutout(

@@ -8,7 +8,8 @@ from threading import Thread
 import pytest
 from werkzeug.serving import make_server
 
-from pipeline import finish, library, server, workflow
+from pipeline import candidates, finish, library, server, workflow
+from tests.test_candidates import gallery, picture
 from tests.test_finish import V, glb, params, parent
 
 
@@ -54,6 +55,11 @@ def test_version_workflow(tmp_path):
             status="done", stage="blender", files=job.media(), stats={"vertices": 4, "triangles": 4}
         )
         choices.append(job)
+    batch = gallery(tmp_path, 4)
+    for item in batch.data["candidates"]:
+        picture(batch.folder / item["file"], item["index"])
+    candidates.publish(batch)
+    batch.persist(status="done", stage="generate", seconds={"generate": 1})
     app = server.create_app(tmp_path)
     with make_server("127.0.0.1", 0, app, threaded=True) as local:
         thread = Thread(target=local.serve_forever, daemon=True)
@@ -67,6 +73,7 @@ def test_version_workflow(tmp_path):
                     f"http://127.0.0.1:{local.server_port}",
                     sample.folder.name,
                     *(job.folder.name for job in choices),
+                    batch.folder.name,
                 ],
                 cwd=root,
                 check=False,
@@ -78,6 +85,12 @@ def test_version_workflow(tmp_path):
         finally:
             local.shutdown()
             thread.join(timeout=5)
-    assert len(list(tmp_path.iterdir())) == 3
+    folders = list(tmp_path.iterdir())
+    assert len(folders) == 5
+    selected = next(
+        folder for folder in folders if workflow.read_job(folder)["parent"] == batch.folder.name
+    )
+    assert workflow.read_job(selected)["status"] == "review"
+    assert (selected / "source.png").read_bytes() == (batch.folder / "candidate-3.png").read_bytes()
     assert library.annotation(choices[-1].folder)["favorite"] is True
     assert library.annotation(sample.folder)["revision"] == 0

@@ -1,0 +1,25 @@
+<dialog id="candidateSetup" aria-labelledby="batchTitle">
+  <div class="heading">
+    <h2 id="batchTitle">多张选图</h2>
+    <button class="plain close" aria-label="关闭多张选图">{{ icon('x') }}</button>
+  </div>
+  <div id="batchPreview"></div>
+  <div class="choiceHead"><strong>参考图数量</strong><span id="batchModel"></span></div>
+  <div class="choiceRow" id="batchCounts" role="group" aria-label="参考图数量">
+    {% for n in [2,3,4] %}<button type="button" data-count="{{ n }}" aria-pressed="false">{{ n }} 张</button>{% endfor %}
+  </div>
+  <div id="batchCost"></div>
+  <div id="batchSeeds"></div>
+  <p id="batchHint"></p>
+  <p id="batchError" role="alert" hidden></p>
+  <button class="primary" id="runCandidates">{{ icon('image-plus') }}<span>生成参考图</span><i aria-hidden="true"></i></button>
+</dialog>
+<template id="candidateSlot">
+  <button class="candidate" aria-pressed="false">
+    <img alt="" hidden>
+    <span class="candidateNumber"></span>
+    <span class="candidateTick" hidden>{{ icon('check') }}</span>
+    <span class="candidateWait">{{ icon('image') }}<span></span></span>
+    <small></small>
+  </button>
+</template>

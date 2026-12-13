@@ -129,6 +129,7 @@ function warning(selector, message = '') {
   elem.hidden = !message;
 }
 export function createFlow({
+  picked,
   request,
   select,
   fileURL,
@@ -152,7 +153,12 @@ export function createFlow({
     following = false;
   const endpoint = (key, action) => '/api/jobs/' + key + '/' + action;
   function showImage(j, s, target) {
-    const f = s === 'blender' ? 'preview.png' : output[s];
+    const f =
+      j.candidates && s === 'generate' && picked()
+        ? picked().file
+        : s === 'blender'
+          ? 'preview.png'
+          : output[s];
     if (f.endsWith('png') && has(j, f)) {
       const image = create('img');
       image.alt = '';
@@ -168,9 +174,15 @@ export function createFlow({
   }
   function nodes(host, j, detail) {
     const stages = route(j);
-    const key = [j.id, j.status, j.stage, ...j.files, ...stages, ...Object.keys(j.seconds || {})].join(
-      '|',
-    );
+    const key = [
+      j.id,
+      j.status,
+      j.stage,
+      picked()?.index,
+      ...j.files,
+      ...stages,
+      ...Object.keys(j.seconds || {}),
+    ].join('|');
     if (host.dataset.signature !== key) {
       const hadFocus = host.contains(document.activeElement)
         ? document.activeElement.dataset.stage
@@ -432,7 +444,9 @@ export function createFlow({
     $('#detailActions').append(button);
   }
   function localMask() {
+    const choice = picked();
     return resume(job.id, {
+      ...(choice ? { candidate: choice.index } : {}),
       start: 'cutout',
       review: 1,
       mode: job.options.mode === 'quick' ? 'quick' : 'tripo',
@@ -513,7 +527,16 @@ export function createFlow({
       action('continueFlow', '继续建模', branch, true);
       updateBranch();
     } else if ((s === 'generate' || s === 'source' || s === 'cutout') && has(j, 'source.png')) {
-      action('prepareMask', has(j, 'cutout.png') ? '重新抠图并检查' : '提取主体并检查', localMask, true);
+      action(
+        'prepareMask',
+        j.candidates
+          ? '检查第 ' + picked()?.index + ' 张抠图'
+          : has(j, 'cutout.png')
+            ? '重新抠图并检查'
+            : '提取主体并检查',
+        localMask,
+        true,
+      );
     } else if (['mesh', 'blender', 'reconstruct'].includes(s)) {
       if (s === 'blender' && has(j, 'model.glb'))
         action('finishFromFlow', '修整与打印', () => {
@@ -621,12 +644,18 @@ export function createFlow({
       return [
         ['生图设备', sourceName(j)],
         ['采样步数', o.steps],
-        ['随机种子', o.seed],
+        [j.candidates ? '起始种子' : '随机种子', o.seed],
+        ['候选图', j.candidates ? j.files.length + ' / ' + j.candidates.length + ' 张' : null],
+        [
+          '已选',
+          j.candidates && picked() ? '第 ' + picked().index + ' 张 · 种子 ' + picked().seed : null,
+        ],
       ];
     if (s === 'source')
       return [
         ['来源', j.parent ? '已有任务' : '本地图片'],
         ['输入文件', 'source.png'],
+        ['所选候选图', j.choice ? '第 ' + j.choice.index + ' 张 · 种子 ' + j.choice.seed : null],
       ];
     if (s === 'cutout')
       return [
@@ -668,6 +697,8 @@ export function createFlow({
     nodes($('#detailNodes'), j, true);
     $('#detailTime').textContent = timing(j, s);
     let description = descriptions[s];
+    if (s === 'generate' && j.candidates)
+      description = '每张图使用独立种子，选中一张后可检查抠图或继续建模。';
     if (s === 'blender' && j.options.mode === 'quick')
       description = '在 Blender 中沿抠图轮廓挤出厚度，生成带正面贴图的模型。';
     if (s === 'blender' && j.finish)
@@ -697,22 +728,24 @@ export function createFlow({
     };
     facts($('#detailFacts'), stageFacts(j, s));
     const files =
-      s === 'print'
-        ? ['model.3mf', 'model.stl', 'mesh-report.json']
-        : s === 'inspect'
-          ? ['original.glb', 'recipe.json']
-          : s === 'blender'
-            ? [
-                'model.blend',
-                'model.glb',
-                'textured.glb',
-                'basecolor.png',
-                'preview.png',
-                'mesh-report.json',
-              ]
-            : s === 'cutout'
-              ? ['cutout.png', 'mask.png']
-              : [output[s]];
+      s === 'generate' && j.candidates
+        ? j.candidates.map((c) => c.file)
+        : s === 'print'
+          ? ['model.3mf', 'model.stl', 'mesh-report.json']
+          : s === 'inspect'
+            ? ['original.glb', 'recipe.json']
+            : s === 'blender'
+              ? [
+                  'model.blend',
+                  'model.glb',
+                  'textured.glb',
+                  'basecolor.png',
+                  'preview.png',
+                  'mesh-report.json',
+                ]
+              : s === 'cutout'
+                ? ['cutout.png', 'mask.png']
+                : [output[s]];
     $('#detailFiles').replaceChildren(
       ...files
         .filter((f) => has(j, f) || (f === 'mask.png' && j.mask_ready))

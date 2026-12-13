@@ -1,0 +1,319 @@
+#imageChoices {
+  margin-top: 7px;
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  align-items: center;
+  gap: 6px;
+}
+#imageChoices button {
+  margin: 0;
+  min-height: 34px;
+  font-size: 13px;
+  gap: 6px;
+}
+#newCandidates {
+  color: var(--cyan);
+  border: 1px solid #204955;
+  background: linear-gradient(135deg, #11333f, #0e1c30);
+}
+#newCandidates:hover {
+  border-color: #329995;
+  background: #103742;
+}
+#candidateSetup {
+  width: min(420px, calc(100vw - 24px));
+}
+#batchPreview {
+  max-height: 7.6em;
+  overflow: auto;
+  word-break: break-word;
+  white-space: pre-wrap;
+  margin: 16px 0 22px;
+  padding: 12px 14px;
+  border: 1px solid #283952;
+  border-left: 3px solid #278484;
+  background: #0b1423;
+  color: #dce7f7;
+  border-radius: 6px;
+  line-height: 1.7;
+}
+#candidateSetup .choiceHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+#batchModel {
+  font-size: 12px;
+  color: var(--violet);
+}
+#batchCost {
+  color: var(--cyan);
+  font-size: 13px;
+  margin: 19px 0 5px;
+}
+#batchSeeds {
+  font: 12px/1.7 var(--mono);
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+#batchHint,
+#batchError {
+  font-size: 13px;
+  line-height: 1.7;
+  margin-top: 12px;
+  color: var(--dim);
+}
+#batchError {
+  color: var(--warn);
+}
+#runCandidates {
+  margin-top: 18px;
+  height: 44px;
+}
+#candidateGrid {
+  position: absolute;
+  inset: calc(var(--edge) + 64px) 5% calc(var(--edge) + 63px);
+  container: choices / size;
+  display: flex;
+  align-content: center;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.candidate {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid #4a5972;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #1c304bba, #0c1626cb);
+  box-shadow: 0 10px 36px #04071346;
+  width: min(calc(50cqw - 8px), calc(50cqh - 8px));
+  aspect-ratio: 1;
+  flex: none;
+}
+#candidateGrid[data-count='4'] {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+}
+@container choices (min-aspect-ratio: 2/1) {
+  #candidateGrid[data-count='4'] .candidate {
+    grid-row: 1;
+    width: min(calc(25cqw - 11px), 100cqh);
+  }
+}
+#candidateGrid[data-count='2'] .candidate {
+  width: min(calc(50cqw - 8px), 100cqh);
+}
+@container choices (min-aspect-ratio: 3/2) {
+  #candidateGrid[data-count='3'] .candidate {
+    width: min(calc(33.33cqw - 10px), 100cqh);
+  }
+}
+@container choices (max-aspect-ratio: 4/5) {
+  #candidateGrid[data-count='2'] .candidate {
+    width: min(100cqw, calc(50cqh - 8px));
+  }
+}
+.candidate:disabled {
+  opacity: 1;
+  color: #9caec7;
+  border: 1px dashed #354867;
+}
+.candidate.creating {
+  color: var(--cyan);
+  border-color: #2f959d;
+  background: radial-gradient(ellipse at center, #13696e55, #162139aa);
+}
+.candidate:enabled:hover {
+  border-color: var(--cyan);
+  filter: brightness(1.04);
+}
+.candidate[aria-pressed='true'] {
+  border-color: var(--cyan);
+  box-shadow:
+    0 0 0 2px var(--cyan),
+    0 4px 32px #2af2f12b;
+}
+.candidate img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: white;
+}
+.candidateNumber,
+.candidateTick,
+.candidate small {
+  position: absolute;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: #081322db;
+  color: #f2f8ff;
+  font: 12px/1.5 var(--mono);
+}
+.candidateNumber {
+  top: 9px;
+  left: 9px;
+  font-weight: 600;
+}
+.candidateTick {
+  top: 9px;
+  right: 9px;
+  padding: 4px;
+}
+.candidateTick .icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.5;
+}
+.candidate small {
+  bottom: 9px;
+  left: 9px;
+}
+.candidate[aria-pressed='true'] .candidateNumber,
+.candidateTick {
+  background: var(--cyan);
+  color: #05202a;
+}
+.candidate[aria-pressed='true'] small {
+  color: #8cfff0;
+  background: #05232eec;
+}
+.candidateWait {
+  display: grid;
+  place-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.candidateWait .icon {
+  width: 26px;
+  height: 26px;
+  stroke-width: 1.4;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .creating .candidateWait .icon {
+    animation: choiceGlow 1.25s ease-in-out infinite alternate;
+  }
+  @keyframes choiceGlow {
+    to {
+      opacity: 0.46;
+      filter: drop-shadow(0 0 6px #25edf3);
+    }
+  }
+}
+#choiceBar {
+  position: absolute;
+  z-index: 1;
+  bottom: var(--edge);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 16px);
+  color: #e5f1ff;
+  background: linear-gradient(135deg, #162238ed, #10192bed);
+  padding: 5px;
+  border: 1px solid #334259;
+  border-radius: 10px;
+  box-shadow: 0 5px 18px #0207164d;
+}
+#chosenLabel {
+  white-space: nowrap;
+  font: 12px/1.5 var(--mono);
+  padding: 0 7px;
+  text-align: center;
+}
+#choiceBar button {
+  height: 32px;
+  min-width: 32px;
+}
+#choiceBar button:enabled:hover {
+  background: #21384f;
+}
+#applyChoice {
+  background: #183448;
+  padding-inline: 10px;
+  color: var(--cyan);
+}
+#workspace.gallery #still {
+  padding: calc(var(--edge) + 58px) 5% calc(var(--edge) + 58px);
+}
+@container (max-width:585px) {
+  #workspace.gallery .stageTop {
+    justify-content: flex-start;
+  }
+  #workspace.gallery .tabs button {
+    padding-inline: 9px;
+  }
+  #candidateGrid {
+    inset: calc(var(--edge) + 52px) 5% calc(var(--edge) + 56px);
+  }
+}
+@container (max-width:430px) {
+  #choiceBar {
+    gap: 2px;
+    padding: 4px;
+  }
+  #chosenLabel {
+    padding-inline: 3px;
+    font-size: 11px;
+  }
+  #applyChoice {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
+  #choiceNav .icon,
+  #applyChoice .icon {
+    display: none;
+  }
+  #workspace.gallery .stageActions {
+    gap: 5px;
+  }
+}
+@container choices (max-height:330px) {
+  .candidateNumber,
+  .candidateTick,
+  .candidate small {
+    font-size: 10px;
+    padding: 2px 5px;
+  }
+  .candidateNumber {
+    top: 5px;
+    left: 5px;
+  }
+  .candidateTick {
+    top: 5px;
+    right: 5px;
+    padding: 3px;
+  }
+  .candidateTick .icon {
+    width: 13px;
+    height: 13px;
+  }
+  .candidate small {
+    bottom: 5px;
+    left: 5px;
+  }
+  .candidateWait {
+    gap: 3px;
+    font-size: 12px;
+  }
+  .candidateWait .icon {
+    width: 20px;
+    height: 20px;
+  }
+}
+@media (max-width: 365px), (min-width: 801px) and (max-width: 952px) {
+  #imageChoices button {
+    font-size: 12px;
+    gap: 4px;
+  }
+  #imageChoices #imageOnly .icon {
+    display: none;
+  }
+}

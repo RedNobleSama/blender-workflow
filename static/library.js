@@ -100,6 +100,8 @@ export function createLibrary({
           j.options.prompt,
           j.id,
           modeNames[j.options.mode],
+          j.options.candidates > 1 ? '候选图 多张选图' : '',
+          j.choice?.seed ?? '',
         ]
           .join(' ')
           .toLowerCase()
@@ -107,6 +109,8 @@ export function createLibrary({
       )
         return false;
       switch (mode.value) {
+        case 'candidates':
+          return j.options.candidates > 1;
         case 'favorite':
           return !!j.annotation?.favorite;
         case 'open':
@@ -129,6 +133,7 @@ export function createLibrary({
       f = j.finish;
     if (f)
       return [
+        j.choice ? '第 ' + j.choice.index + ' 张' : '',
         (f.axis && f.axis !== 'max' ? f.axis.toUpperCase() + ' ' : '最长边 ') + f.mm + ' mm',
         f.ratio && f.ratio !== 100 ? '主体 ' + f.ratio + '%' : '',
         f.texture ? f.texture / 1024 + 'K 贴图' : '',
@@ -137,13 +142,26 @@ export function createLibrary({
       ]
         .filter(Boolean)
         .join(' · ');
+    if (o.candidates > 1)
+      return (
+        '候选图 ' +
+        j.files.length +
+        ' / ' +
+        o.candidates +
+        ' 张 · ' +
+        sourceName(j) +
+        ' · 起始种子 ' +
+        o.seed
+      );
     const step = {
       cutout: j.mask === 'manual' ? '手绘蒙版' : '重新抠图',
       reconstruct: '复用抠图',
       blender: '重新导出',
     }[j.resume_from];
     return [
-      step || (o.prompt ? sourceName(j) : ''),
+      j.choice
+        ? '第 ' + j.choice.index + ' 张 · 种子 ' + j.choice.seed
+        : step || (o.prompt ? sourceName(j) : ''),
       modeNames[o.mode] +
         (o.resolution && ['tripo', 'mesh'].includes(o.mode) ? ' ' + o.resolution + '³' : ''),
       o.prompt && o.seed != null ? '种子 ' + o.seed : '',

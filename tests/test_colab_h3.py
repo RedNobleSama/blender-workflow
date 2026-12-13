@@ -19,7 +19,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.mark.parametrize("case", ["sdxl", "sd15", "missing-sdxl"])
+@pytest.mark.parametrize("case", ["sdxl", "sd15", "sd15-set", "missing-sdxl"])
 def test_colab_roundtrip(tmp_path, case):
     # H3 binds global storage paths on first import. Each case needs a fresh interpreter.
     result = subprocess.run(
@@ -62,6 +62,8 @@ def _exercise(worker, runs, case):
         "style": "0",
         "seed": "42",
     }
+    if case == "sd15-set":
+        form.update(engine="sd15", candidates="3")
     if case == "sd15":
         form.update(steps="18", cfg="6.5")
     posted = client.post("/api/jobs", headers=headers, data=form)
@@ -97,11 +99,21 @@ def _exercise(worker, runs, case):
 
     assert state["status"] == "done", state.get("error")
     assert "source.png" in state["files"]
-    assert paths.count("/prompt") == 1 and "/view" in paths
-    (record,) = worker.prompts
+    count = int(form.get("candidates", "1"))
+    assert paths.count("/prompt") == count and "/view" in paths
+    if count > 1:
+        assert state["files"] == ["source.png", "candidate-2.png", "candidate-3.png"]
+        assert [entry["h3_job_id"] for entry in state["candidates"]] == [
+            r["id"] for r in worker.prompts
+        ]
+        assert [r["seed"] for r in worker.prompts] == [42, 43, 44]
+        for name in state["files"]:
+            with Image.open(folder / name) as image:
+                assert "workflow" not in image.info
+    record = worker.prompts[-1]
     assert state["h3_job_id"] == record["id"]
     assert record["prompt"] == form["prompt"] and record["negative_prompt"] == form["negative"]
-    assert record["seed"] == 42
+    assert record["seed"] == 42 + count - 1
     assert record["steps"] == int(form.get("steps", 25))
     assert record["cfg"] == float(form.get("cfg", 7))
     index = 0 if case == "sdxl" else 1

@@ -111,6 +111,7 @@ def create_app(runs: Path = RUNS):
                 "options",
                 "files",
                 "resume_from",
+                "choice",
                 "mask",
                 "progress",
                 "activity",
@@ -177,6 +178,8 @@ def create_app(runs: Path = RUNS):
 
     def form_options():
         f = request.form
+        if len(f.getlist("candidates")) > 1:
+            abort(400, "请只选择一个候选数量。")
         try:
             return Options(
                 prompt=f.get("prompt", ""),
@@ -191,14 +194,20 @@ def create_app(runs: Path = RUNS):
                 reconstruction=f.get("reconstruction", "local"),
                 cfg=float(f["cfg"]) if f.get("cfg") else None,
                 review=f.get("review") == "1",
+                candidates=int(f.get("candidates", 1)),
             )
         except ValueError:
-            abort(400, "请检查种子、采样步数、引导强度和网格分辨率。")
+            abort(400, "请检查种子、候选数量、采样步数、引导强度和网格分辨率。")
 
     @app.post("/api/colab/recipe")
     def recipe():
         opts = form_options()
-        if opts.provider != "colab" or request.files or request.form.get("parent"):
+        if (
+            opts.provider != "colab"
+            or request.files
+            or request.form.get("parent")
+            or opts.candidates != 1
+        ):
             abort(400, "请使用文字描述生成 Colab 参数。")
         try:
             opts.validate(False)
@@ -241,6 +250,8 @@ def create_app(runs: Path = RUNS):
             source, title = None, ""
             mesh = request.files.get("mesh")
             opts = form_options()
+            if "candidate" in f:
+                abort(400, "请从候选记录中选择一张图片开始建模。")
             if mesh or opts.mode == "mesh":
                 if not mesh or parent or upload or f.get("mode", "mesh") != "mesh":
                     abort(400, "请单独上传带顶点色的 PLY 或 Forma ZIP。")
@@ -250,6 +261,10 @@ def create_app(runs: Path = RUNS):
                 if upload:
                     abort(400, "请只选一张参考图。")
                 prev = get_job(parent)
+                if prev["options"].get("candidates", 1) > 1:
+                    abort(400, "请明确选择一张候选图，再从抠图开始。")
+                if (runs / parent / "source.png").is_symlink():
+                    abort(400, "原任务缺少可用的参考图。")
                 if "source.png" not in prev["files"]:
                     abort(400, "参考图尚未生成。")
                 source, title = runs / parent / "source.png", prev["title"]
@@ -268,16 +283,19 @@ def create_app(runs: Path = RUNS):
             prev = get_job(key)
             f = request.form
             if (
-                set(f) - {"start", "mode", "resolution", "reconstruction", "review", "fill"}
+                set(f)
+                - {"start", "mode", "resolution", "reconstruction", "review", "fill", "candidate"}
+                or len(f.getlist("candidate")) > 1
                 or set(request.files) - {"mask"}
                 or len(request.files.getlist("mask")) > 1
             ):
                 abort(400, "请仅提交该步骤的参数。")
             try:
                 resolution = int(f["resolution"]) if "resolution" in f else None
+                candidate = int(f["candidate"]) if "candidate" in f else None
                 fill = int(f["fill"]) if "fill" in f else None
             except ValueError:
-                abort(400, "请选择有效的网格分辨率和主体占比。")
+                abort(400, "请选择有效的候选图、网格分辨率和主体占比。")
             mask = request.files.get("mask")
             return Job.resume(
                 prev,
@@ -289,6 +307,7 @@ def create_app(runs: Path = RUNS):
                 review=f.get("review") == "1",
                 mask=mask.stream if mask is not None else None,
                 fill=fill,
+                candidate=candidate,
             )
 
         return enqueue(from_previous)

@@ -1,7 +1,8 @@
 import { createViewer } from './viewer.min.js?v=7';
-import { createFlow } from './flow.js?v=7';
+import { createFlow } from './flow.js?v=8';
+import { createCandidates } from './candidates.js?v=8';
 import { createFinish } from './finish.js?v=7';
-import { createLibrary, versionTitle } from './library.js?v=7';
+import { createLibrary, versionTitle } from './library.js?v=8';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
 const token = $('meta[name="studio-token"]').content;
@@ -17,6 +18,9 @@ const labels = {
 };
 const names = {
   'source.png': '原始参考图',
+  'candidate-2.png': '候选图 2',
+  'candidate-3.png': '候选图 3',
+  'candidate-4.png': '候选图 4',
   'mask.png': '原图蒙版',
   'cutout.png': '透明背景图',
   'preview.png': 'Blender 渲染图',
@@ -54,6 +58,7 @@ let current = null,
   kind = 'text',
   mode = 'tripo',
   parent = '',
+  parentChoice = null,
   upload,
   uploadURL;
 let viewer,
@@ -95,7 +100,23 @@ async function request(url, data) {
   return result;
 }
 const finish = createFinish({ request, select, fileURL, toast, makeLink });
+const gallery = createCandidates({
+  request,
+  textOptions,
+  select,
+  fillForm,
+  fileURL,
+  busy,
+  toast,
+  current: () => current,
+  scrollToSection,
+  onPick: (job, choice) => {
+    if (parent === job.id && parentChoice) reference(null, job, choice);
+    flow.render(job, activeFile);
+  },
+});
 const flow = createFlow({
+  picked: () => gallery.picked(),
   finish,
   handoff: (job) => finish.handoff(job, hasBambu),
   request,
@@ -107,6 +128,7 @@ const flow = createFlow({
   makeLink,
   sourceName,
   preview: (file) => {
+    if (current?.candidates && file === 'source.png') return gallery.overview();
     pinned = true;
     display(file);
   },
@@ -132,7 +154,11 @@ function switchInput(value) {
     b.setAttribute('aria-pressed', String(selected));
   });
   $('.editor').classList.toggle('cloud', cloud);
-  $('#textInput').hidden = $('#advanced').hidden = $('#imageOnly').hidden = kind === 'upload';
+  $('#textInput').hidden =
+    $('#advanced').hidden =
+    $('#imageOnly').hidden =
+    $('#imageChoices').hidden =
+      kind === 'upload';
   $('#fileInput').hidden = kind !== 'upload';
   $('#colabPanel').hidden = $('#cfgRow').hidden = !cloud;
   $('#localHint').hidden = cloud;
@@ -248,7 +274,8 @@ function switchMode(value) {
   $('#resRow').hidden = value === 'quick';
   updateCompute(value === 'quick');
 }
-function reference(file, job) {
+function reference(file, job, choice = null) {
+  parentChoice = choice;
   if (uploadURL) URL.revokeObjectURL(uploadURL);
   upload = file;
   parent = job?.id || '';
@@ -256,9 +283,11 @@ function reference(file, job) {
   $('#file').value = '';
   $('#thumb').hidden = !upload && !parent;
   $('#uploadHint').hidden = !$('#thumb').hidden;
-  if (upload || parent) $('#thumb').src = uploadURL || fileURL(job, 'source.png');
+  if (upload || parent) $('#thumb').src = uploadURL || fileURL(job, choice?.file || 'source.png');
   else $('#thumb').removeAttribute('src');
-  $('#fileHint').textContent = file?.name || job?.title || '自动移除背景，也支持已抠图的透明 PNG。';
+  $('#fileHint').textContent = choice
+    ? '已选第 ' + choice.index + ' 张 · 种子 ' + choice.seed
+    : file?.name || job?.title || '自动移除背景，也支持已抠图的透明 PNG。';
 }
 function readUpload(file) {
   if (!file) return;
@@ -354,7 +383,8 @@ function textOptions() {
   return data;
 }
 async function submit(imageOnly = false) {
-  let data = new FormData();
+  let data = new FormData(),
+    endpoint = '/api/jobs';
   if (kind !== 'upload') {
     try {
       data = textOptions();
@@ -362,27 +392,33 @@ async function submit(imageOnly = false) {
       return toast(e.message);
     }
   } else if (upload) data.set('image', upload);
-  else if (parent) data.set('parent', parent);
+  else if (parent && parentChoice) {
+    endpoint = '/api/jobs/' + parent + '/continue';
+    data.set('candidate', String(parentChoice.index));
+    data.set('start', 'cutout');
+  } else if (parent) data.set('parent', parent);
   else return toast('请选择一张参考图。');
   data.set('mode', imageOnly ? 'image' : mode);
   data.set('resolution', $('#res').value);
   if (!imageOnly && $('#review').checked) data.set('review', '1');
   else if (!imageOnly && mode === 'tripo') data.set('reconstruction', $('#reconstruction').value);
-  $('#generate').disabled = $('#imageOnly').disabled = true;
+  $('#generate').disabled = $('#imageOnly').disabled = $('#newCandidates').disabled = true;
   try {
-    const job = await request('/api/jobs', data);
+    const job = await request(endpoint, data);
     select(job, false);
     if (innerWidth <= 800) scrollToSection('article');
   } catch (e) {
     toast(e.message);
   } finally {
-    $('#generate').disabled = $('#imageOnly').disabled = false;
+    $('#generate').disabled = $('#imageOnly').disabled = $('#newCandidates').disabled = false;
   }
 }
 $('#generate').onclick = () => submit();
 $('#imageOnly').onclick = () => submit(true);
 $('#reuse').onclick = () => {
-  reference(null, current);
+  const choice = gallery.picked();
+  if (current?.candidates && !choice) return;
+  reference(null, current, choice);
   switchInput('upload');
   if (innerWidth <= 800) scrollToSection('aside');
   toast('已选用这张参考图，选择建模方式后点击生成模型。');
@@ -654,7 +690,7 @@ $('#focus').onclick = () => {
   stopSpin();
   viewer?.home();
 };
-$('#saveImage').onclick = () => makeLink(current, activeFile).click();
+$('#saveImage').onclick = () => makeLink(current, gallery.picked()?.file || activeFile).click();
 $('#full').onclick = async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
@@ -726,10 +762,12 @@ function render(job) {
   const hasSource = job.files.includes('source.png');
   renderTitle(job);
   $('#resultThumb').hidden = !hasSource && !job.files.includes('preview.png');
-  if (!$('#resultThumb').hidden)
+  if (!$('#resultThumb').hidden && !job.candidates)
     $('#resultPhoto').src = fileURL(job, hasSource ? 'source.png' : 'preview.png');
 
-  const info = [modeNames[job.options.mode]];
+  const info = [job.candidates ? '多张选图' : modeNames[job.options.mode]];
+  if (job.candidates) info.push(job.files.length + ' / ' + job.candidates.length + ' 张');
+  if (job.choice) info.push('来自第 ' + job.choice.index + ' 张 · 种子 ' + job.choice.seed);
   if (job.result) {
     info.push(job.result.dimensions_mm.map((x) => x.toFixed(2)).join(' × ') + ' mm');
     if (job.result.fits === false) info.push('超出可用空间');
@@ -742,7 +780,7 @@ function render(job) {
     info.push(job.options.resolution + '³');
   if (job.stats && (!job.options.prompt || noWebGL))
     info.push(job.stats.triangles.toLocaleString() + ' 三角面');
-  if (job.options.prompt) info.push('种子 ' + job.options.seed);
+  if (job.options.prompt) info.push((job.candidates ? '起始种子 ' : '种子 ') + job.options.seed);
   if (job.elapsed) info.push(job.elapsed.toFixed(1) + ' 秒');
   $('#stats').textContent = info.join('   ·   ');
   $('#stats').title = [info.join(' · '), job.sd_prompt].filter(Boolean).join('\n');
@@ -775,6 +813,9 @@ function render(job) {
     'recipe.json',
     'original.glb',
     'source.png',
+    'candidate-2.png',
+    'candidate-3.png',
+    'candidate-4.png',
     'cutout.png',
     'preview.png',
     'raw.ply',
@@ -806,6 +847,7 @@ function render(job) {
             : '';
   if (activeFile !== preferred && (!pinned || !activeFile || !job.files.includes(activeFile)))
     display(preferred);
+  gallery.render(job);
 }
 function select(job, fill = true) {
   clearTimeout(pollTimer);

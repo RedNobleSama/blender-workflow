@@ -1,4 +1,4 @@
-"""Generate one 512×512 Blender reference image using local SD 1.5 weights."""
+"""Generate up to four 512×512 Blender references using local SD 1.5 weights."""
 
 from __future__ import annotations
 
@@ -13,7 +13,9 @@ DEFAULT_NEGATIVE = (
 )
 
 
-def generate(prompt: str, negative_prompt: str, seed: int, steps: int, output: Path) -> None:
+def generate(
+    prompt: str, negative_prompt: str, seed: int, steps: int, output: Path, extra_output=()
+) -> None:
     # Refuse network fallbacks while running, including during adapter loading.
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
@@ -45,27 +47,40 @@ def generate(prompt: str, negative_prompt: str, seed: int, steps: int, output: P
     pipe.unet.to(memory_format=torch.channels_last)
     pipe.vae.to(memory_format=torch.channels_last)
 
-    def step_end(_pipe, index, _timestep, args):
-        print(f"FORMA_EVENT sd {index + 1} {steps}", flush=True)
-        return args
-
-    print(f"FORMA_EVENT sd 0 {steps}", flush=True)
+    # Retain one model in memory. Independent generators make a chosen seed
+    # reproducible with a single-image run, without increasing the batch size.
+    outputs = [output, *extra_output]
+    total = len(outputs) * steps
     pipe.set_progress_bar_config(disable=True)
-    with torch.inference_mode():
-        result = pipe(
-            prompt=prompt,
-            negative_prompt=negative_prompt,
-            guidance_scale=1.5,
-            num_inference_steps=steps,
-            callback_on_step_end=step_end,
-            width=512,
-            height=512,
-            generator=torch.Generator(device="cpu").manual_seed(seed),
-        )
-    if result.nsfw_content_detected and result.nsfw_content_detected[0]:
-        raise SystemExit("参考图未通过模型内容检查，请更换提示词或随机种子。")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    result.images[0].save(output, format="PNG")
+    for i, target in enumerate(outputs):
+        offset = i * steps
+
+        def step_end(_pipe, index, _timestep, args, first=offset):
+            print(f"FORMA_EVENT sd {first + index + 1} {total}", flush=True)
+            return args
+
+        print(f"FORMA_EVENT sd {offset} {total}", flush=True)
+        value = seed if i == 0 else (seed + i) % (2**32)
+        with torch.inference_mode():
+            result = pipe(
+                prompt=prompt,
+                negative_prompt=negative_prompt,
+                guidance_scale=1.5,
+                num_inference_steps=steps,
+                callback_on_step_end=step_end,
+                width=512,
+                height=512,
+                generator=torch.Generator(device="cpu").manual_seed(value),
+            )
+        if result.nsfw_content_detected and result.nsfw_content_detected[0]:
+            raise SystemExit("参考图未通过模型内容检查，请更换提示词或随机种子。")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_suffix(".part")
+        try:
+            result.images[0].save(temporary, format="PNG")
+            temporary.replace(target)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def main() -> None:
@@ -77,7 +92,13 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--steps", type=int, default=6, help="LCM 推荐 2 到 8 步")
     parser.add_argument("--output", type=Path, required=True, help="PNG 保存路径")
+    parser.add_argument(
+        "--extra-output", type=Path, action="append", default=[], help="其他候选图，最多三张"
+    )
     args = parser.parse_args()
+    targets = [args.output, *args.extra_output]
+    if len(targets) > 4 or len(set(targets)) != len(targets):
+        parser.error("一次最多保存四张图，请为每张图指定不同的路径。")
     if not args.prompt.strip():
         parser.error("提示词不能为空。")
     if not 1 <= args.steps <= 50:

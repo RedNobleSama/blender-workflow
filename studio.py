@@ -67,6 +67,16 @@ def main():
         help="三维重建、快速轮廓或仅生成参考图",
     )
     run.add_argument("--resolution", type=int, default=None, choices=[96, 128, 192, 256])
+    run.add_argument(
+        "--candidates",
+        type=int,
+        choices=[1, 2, 3, 4],
+        default=1,
+        help="仅生成参考图时可一次生成 2 至 4 张",
+    )
+    run.add_argument(
+        "--candidate", type=int, choices=[1, 2, 3, 4], help="从候选记录的第几张图开始抠图"
+    )
     run.add_argument("--seed", type=int, help="留空随机")
     run.add_argument("--provider", choices=["local", "colab"], default="local", help="文字生图位置")
     run.add_argument("--engine", choices=list(colab.MODELS), help="Colab 模型，默认 sdxl")
@@ -158,8 +168,11 @@ def main():
             parser.error("--mesh 会直接进入 Blender，无需指定 --mode。")
         if bool(args.from_job) != bool(args.start):
             parser.error("--from-job 和 --start 必须一起使用。")
+        if args.candidate is not None and (not args.from_job or args.start != "cutout"):
+            parser.error("选图请用 --from-job 编号 --start cutout --candidate 序号。")
         if args.from_job and (
-            not workflow.ID_RE.fullmatch(args.from_job)
+            args.candidates != 1
+            or not workflow.ID_RE.fullmatch(args.from_job)
             or args.engine
             or args.cfg is not None
             or args.seed is not None
@@ -182,6 +195,7 @@ def main():
             cfg=args.cfg,
             reconstruction=args.reconstruction,
             review=args.review,
+            candidates=args.candidates,
         )
         path = args.mesh or args.image
         if path and not path.is_file():
@@ -198,11 +212,14 @@ def main():
                     resolution=args.resolution,
                     reconstruction=args.reconstruction,
                     review=args.review,
+                    candidate=args.candidate,
                 )
             else:
                 job = Job(o, path, path.name if path else "")
             print(job.folder, flush=True)
             job.execute()
+            for item in job.data.get("candidates", []):
+                print(f"候选 {item['index']} · 种子 {item['seed']} · {item['file']}")
             if job.data["status"] == "review":
                 print(
                     f"抠图待检查，可在页面继续或使用 ./studio run --from-job {job.folder.name} --start {'blender' if job.opts.mode == 'quick' else 'reconstruct'}"
