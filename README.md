@@ -1,6 +1,8 @@
-# Forma · 造物工坊 v0.2
+# Forma · 造物工坊 v0.3
 
 把中文或英文描述、单张图片或带顶点色的网格变为可编辑的 Blender 工程。可以全程本机运行，也可以把 Stable Diffusion 生图、TripoSR 重建交给 Colab。Blender 整理、渲染和导出在本机完成。
+
+[当前进度、优先级与拓竹需求池](ROADMAP.md) · [修整模型与准备打印](#修整模型与准备打印) · [安装和开发](#重新安装与开发)
 
 | 可用条件 | 推荐入口 | 如何拿到模型 |
 | --- | --- | --- |
@@ -8,6 +10,7 @@
 | 已有 Forma ZIP 或彩色 PLY | 工作台右上角「导入网格」 | 直接在 Blender 生成工程和 GLB，无需模型推理 |
 | 已有可用 H3 算力端 | [H3 联动笔记本](colab/H3_Forma.ipynb) | 在工作台独立选择生图和重建位置，结果自动回传 |
 | 全程在本机运行 | 「本地 CPU」或「参考图片」 | 保持「重建位置」为本机 CPU |
+| 已生成模型，准备打印 | 「生成记录」选择已有模型，点「修整与打印」 | 检查部件、朝向和毫米尺寸。另存新版，用 Bambu Studio 导入 3MF 或 STL |
 
 ## 打开造物工坊
 
@@ -23,7 +26,7 @@ cd ~/Projects/blender-workflow
 1. 在「本地 CPU」或「Colab GPU」中写一个物体的外形、颜色和材质。也可以切换到「参考图片」，放入一张 PNG、JPG 或 WebP。
 2. 第一次建议先点「仅生成参考图」或「仅用 Colab 生图」。检查主体有没有被切掉、多出部件或与背景粘连。满意后点「用此图建模」，也可以直接点「生成模型」跑完整流程。
 3. 选择「三维重建」和 128³ 试稿。满意后，可以在「流程详情」中直接复用抠图，以 192³ 重建。通过鼠标拖动旋转，滚轮缩放，底部按钮可以自动旋转、看线框、重置视角。
-4. 点击「在 Blender 中打开」进入编辑，或从「导出」下载工程、GLB 和中间结果。生成记录保留在项目的 `runs/` 目录，界面展示最近 60 条。再次提交会新建目录。
+4. 点击「Blender」进入编辑，或从「导出」下载工程、GLB 和中间结果。生成记录保留在项目的 `runs/` 目录。首页加载最近 60 条，「生成记录」可搜索全部任务，按同一来源、已有模型、修整版本或打印文件筛选。再次提交会新建目录。
 
 ## 可视化工作流
 
@@ -66,6 +69,26 @@ cd ~/Projects/blender-workflow
 | `?` | 打开操作指南 |
 
 这些切换只影响网页预览和视图截图。导出的 Blender 工程、GLB 和 Cycles 渲染图使用原有场景、几何与材质。
+
+## 修整模型与准备打印
+
+已有本地模型可直接复用。在「生成记录」选择任意已导出 GLB 的任务，点结果栏的「修整与打印」。该流程只在本机运行，不会重新生图或重建，也无需提供打印机密码和云端账户。
+
+1. **检查部件**。默认保留全部部件。点部件名称高亮，在画布上点击部件也可定位。点右侧图标单独放大查看。取消勾选才会排除部件，单独查看不会改变导出选择。展开网格检查可看边界边、非流形边、法线方向、异常顶点、退化面和体积方向。
+2. **指定实物尺寸**。选择直立、背放、侧放或倒置，再按最长边或 X、Y、Z 等比设定 1 至 2000 mm。初次打开默认最长边 80 mm，可修改。尺寸包括选中部件间的空隙。新版底部对齐 Z = 0，水平居中。原始工程只做两单位归一化，修整版按实际米制坐标写入 Blender 和 GLB，Blender 界面使用毫米。
+3. **检查底部和支撑**。零件悬空标记表示该独立部件的最低点比组合底面高出 0.01 mm 以上。点「悬垂」从下方看橙色区域，筛查相对于竖直面向下倾斜超过 45°、三角面中心高于底面 0.2 mm 的表面。它是面积比例提示，无法判断实际支撑、桥接和可打印性。改方向后会重新计算。
+4. **选择面数**。默认保留原始面数。50% 和 25% 仅作用于选中部件中面数最多的一件，不足 100 面时跳过。附件保留。预览使用输入网格，实际减面结果和尺寸以生成后的报告为准。展开「校验可用空间」可填实际可用宽深高，超限会提示。未指定机型时不推断热床或排除区。
+5. **生成新版本**。可选「导出打印文件」。选中部件未通过基础闭合和方向检查时，仅可生成建模版本。任务会复核导出结果的部件总数、闭合状态、材质信息、底面和目标尺寸，未通过时停止发布相应输出。原任务始终保留。点「对比」拖动分界线，可用同一相机对比两版及线框。「流程详情」可以回到上游或修改上一次修整的参数。
+6. **交给拓竹切片软件**。点击「Bambu Studio」，下载 3MF 或 STL，或再点「用 Bambu Studio 打开 3MF」。两种文件仅含毫米几何，STL 本身没有单位元数据。3MF 不含机型、颜色、耗材、AMS 映射或切片配置。需要贴图和顶点色时使用 GLB 或 Blender 工程。
+
+**切片前请复核**　闭合检查不能排除自交、薄壁和隐藏面问题。选择自己的机型、喷嘴与耗材并复核尺寸、贴底方向、可用空间、支撑、桥接和分层结果。平台不会自动发起打印，不会向打印机发送数据。本机测试中的示例型号和层高只用于验证文件交接。
+
+如果没有安装 Bambu Studio，仍然能正常导出文件。在 Linux x86-64 上可按需安装已校验的[官方 Ubuntu 24.04 发行包](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.65)，只解压到本项目的 `.runtime/bambu-studio/`。已有桌面程序时可将环境变量 `FORMA_BAMBU_STUDIO` 设为可执行文件的绝对路径，在同一环境中启动服务。
+
+```bash
+bash scripts/setup_bambu.sh
+./studio doctor
+```
 
 ## 用 Colab 生图和重建
 
@@ -164,6 +187,18 @@ H3 默认 SD 1.5 与独立笔记本中的 DreamShaper 8 使用不同权重，采
 
 中文描述通过本地 OPUS-MT 翻译成英文。器物名、专有名词可能翻译不准，建议使用短句，或直接使用英文。默认追加居中、单主体、白色背景等描述，可通过生图参数或 `--no-style` 关闭。用 `--negative` 设置反向提示词。新建任务留空种子会随机，打开历史记录会恢复其种子。修改种子可以得到不同构图。
 
+### 检查和修整已有版本
+
+将 `JOB_ID` 改为地址栏 # 后的任务编号。命令行的部件编号从 1 开始，省略 `--keep` 时保留所有部件。独立执行命令时，省略 `--print-files` 只导出建模版本。
+
+```bash
+JOB_ID=20260101-120000-abcdef
+./studio inspect "$JOB_ID"
+./studio finish "$JOB_ID" --mm 80 --axis max --pose upright --ratio 100 --print-files
+# 多部件示例，仅保留 1 和 3。按实际情况替换可用空间参数
+./studio finish "$JOB_ID" --keep 1 3 --mm 90 --axis z --ratio 50 --bed 180 180 180 --print-files
+```
+
 ## 文件与排错
 
 每次生成使用 `runs/日期-时间-随机后缀/`，失败时也保留已完成步骤。
@@ -176,6 +211,9 @@ H3 默认 SD 1.5 与独立笔记本中的 DreamShaper 8 使用不同权重，采
 | `raw.ply` | TripoSR 重建或从文件导入的彩色网格 |
 | `model.blend` | 可编辑场景，快速模式的纹理已打包 |
 | `model.glb` | 独立二进制 glTF 文件 |
+| `original.glb`、`recipe.json` | 修整前的输入副本、指纹和完整修整参数 |
+| `mesh-report.json` | 修整前后面数与部件数、毫米尺寸、闭合检查、离底部件数、悬垂比例和可用空间结果 |
+| `model.3mf`、`model.stl` | 勾选打印文件且复核通过后生成的几何模型，不包含切片出的打印指令 |
 | `preview.png` | Blender Cycles 渲染的 768 × 768 预览 |
 | `job.json`、`stats.json`、`run.log` | 原提示词、实际英文提示词、耗时、面数和运行日志 |
 
@@ -185,9 +223,13 @@ H3 默认 SD 1.5 与独立笔记本中的 DreamShaper 8 使用不同权重，采
 
 ## 重新安装与开发
 
-此机已完成安装。新机器需要 Linux x86-64、uv、curl、tar、xz、sed、sha256sum 和 Blender 所需的桌面运行库。首次安装会访问 Python 包源、Blender、GitHub 和 Hugging Face。当前项目约 8 GB，额外预留安装缓存及任务空间。
+新机器需要 Linux x86-64、uv、curl、tar、xz、sed、sha256sum 和 Blender 所需的桌面运行库。首次安装会访问 Python 包源、Blender、GitHub 和 Hugging Face。当前项目约 8 GB，额外预留安装缓存及任务空间。
 
 ```bash
+mkdir -p ~/Projects
+cd ~/Projects
+git clone https://github.com/RedNobleSama/blender-workflow.git
+cd blender-workflow
 bash scripts/setup.sh
 ./studio doctor
 .venv/bin/python -m pytest -q
@@ -200,7 +242,9 @@ bash scripts/setup.sh
 - `pipeline/mesh_input.py` 负责校验和导入。运行 `FORMA_TEST_TRIPOSR=1 .venv/bin/python -m pytest -q` 可额外执行真实离线重建测试。
 - `pipeline/colab.py` 调用 H3 的连接检测、任务队列、图片及网格传输。通过 `tests/fake_colab.py` 在回环地址验证 H3 接口，不使用用户现有任务或访问令牌。
 - `pipeline/progress.py` 计算真实阶段进度，`pipeline/worker.py` 读取子进程事件并响应取消。`pipeline/checkpoints.py` 校验所需文件并复制到独立版本。服务端提供 `GET /api/jobs/<id>`、`POST /api/jobs/<id>/cancel`、`POST /api/jobs/<id>/continue`。所有写操作仍需要页面的 `X-Studio` 令牌。
-- `static/flow.js` 负责步骤图和详情，`static/mask.js` 负责浏览器端的蒙版编辑。更改这两个模块无须重新打包预览器。
+- `pipeline/geometry.py` 读取本项目导出的单物体 GLB，`pipeline/finish.py` 校验部件与尺寸，`pipeline/blender_finish.py` 在 Blender 中完成修整，`pipeline/printing.py` 写入二进制 STL 和 3MF。网页先请求 `GET /api/jobs/<id>/inspect`，再向 `POST /api/jobs/<id>/finish` 发送 JSON。接口的 `keep` 使用从 0 开始的部件 ID，`digest` 必须与检查结果一致。成功后返回新的队列任务。仅 `POST /api/jobs/<id>/open-bambu` 触发桌面程序。
+- 在已装对应可选运行环境时，`FORMA_TEST_BAMBU=1 FORMA_TEST_TRIPOSR=1 .venv/bin/python -m pytest -q` 增加 Bambu Studio 文件解析和本机三维推理检查。常规测试可在干净副本通过 `uv sync --frozen --python 3.12` 后执行，不要求下载模型权重。
+- `static/finish.js` 处理修整参数与预览。`static/flow.js` 负责步骤图和详情，`static/mask.js` 负责浏览器端的蒙版编辑。更改这两个模块无须重新打包预览器。
 - `pipeline/server.py` 提供本机网页和任务接口。前端已包含编译后的预览器。仅修改预览器或图标时需要进入 `frontend/` 运行 `npm ci && npm run build`。
 - `.runtime/`、`.venv/`、`models/`、`runs/` 不加入 Git。源码包不含模型、Python 环境、Blender 安装包和历史任务。
 
