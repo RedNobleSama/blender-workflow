@@ -13,7 +13,7 @@ from threading import BoundedSemaphore, RLock
 from flask import Flask, abort, jsonify, render_template, request, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException
 
-from . import colab
+from . import colab, finish, geometry, printing
 from .workflow import BLENDER, ID_RE, ROOT, RUNS, Job, Options, installed, read_job
 
 
@@ -27,6 +27,7 @@ def create_app(runs: Path = RUNS):
     slots = BoundedSemaphore(5)
     pending = {}
     queue_lock = RLock()
+    analyze_lock = RLock()
     token = secrets.token_urlsafe(24)
 
     @app.before_request
@@ -58,7 +59,13 @@ def create_app(runs: Path = RUNS):
         return jsonify(error=detail), e.code
 
     def get_job(key):
-        if not ID_RE.fullmatch(key) or not (runs / key / "job.json").is_file():
+        path = runs / key / "job.json"
+        if (
+            not ID_RE.fullmatch(key)
+            or path.parent.is_symlink()
+            or path.is_symlink()
+            or not path.is_file()
+        ):
             abort(404, "找不到该任务。")
         state = read_job(runs / key)
         if state.get("id") != key:
@@ -81,14 +88,43 @@ def create_app(runs: Path = RUNS):
             (
                 d.name
                 for d in runs.iterdir()
-                if ID_RE.fullmatch(d.name) and (d / "job.json").is_file()
+                if ID_RE.fullmatch(d.name)
+                and not d.is_symlink()
+                and not (d / "job.json").is_symlink()
+                and (d / "job.json").is_file()
             ),
             reverse=True,
         )
-        recent = sorted(
-            (get_job(key) for key in ids[:60]), key=lambda j: j["created"], reverse=True
-        )
-        return jsonify(jobs=recent, installed=installed())
+        if request.args.get("scope") == "history":
+            # Search all versions, including parents outside the initial 60.
+            # Keep mesh reports and potentially long selection lists off this path.
+            fields = (
+                "id",
+                "created",
+                "title",
+                "parent",
+                "status",
+                "options",
+                "files",
+                "resume_from",
+                "mask",
+                "progress",
+                "activity",
+                "stage",
+                "stopping",
+                "ahead",
+            )
+            recent = []
+            for key in ids:
+                job = get_job(key)
+                record = {k: job[k] for k in fields if k in job}
+                if "finish" in job:
+                    record["finish"] = {k: job["finish"][k] for k in ("mm", "package")}
+                recent.append(record)
+        else:
+            recent = [get_job(key) for key in ids[:60]]
+        recent.sort(key=lambda j: j["created"], reverse=True)
+        return jsonify(jobs=recent, installed=installed(), bambu=printing.studio_path() is not None)
 
     @app.get("/api/jobs/<key>")
     def status(key):
@@ -231,6 +267,29 @@ def create_app(runs: Path = RUNS):
 
         return enqueue(from_previous)
 
+    @app.get("/api/jobs/<key>/inspect")
+    def inspect_model(key):
+        job = get_job(key)
+        try:
+            with analyze_lock:
+                path = finish.validate_source(job, runs / key)
+                return jsonify(geometry.analyze(geometry.read_glb(path), preview=True))
+        except ValueError as exc:
+            abort(400, str(exc))
+
+    @app.post("/api/jobs/<key>/finish")
+    def finish_model(key):
+        if request.content_length and request.content_length > 64 * 1024:
+            abort(400, "修整参数过长。")
+
+        def new_version():
+            job = get_job(key)
+            values = request.get_json(silent=True)
+            with analyze_lock:
+                return Job.refine(job, values, root=runs)
+
+        return enqueue(new_version)
+
     @app.post("/api/jobs/<key>/cancel")
     def cancel_job(key):
         state = get_job(key)
@@ -247,10 +306,16 @@ def create_app(runs: Path = RUNS):
     @app.get("/files/<key>/<name>")
     def file(key, name):
         job = get_job(key)
+        if (runs / key / name).is_symlink():
+            abort(404)
         if name == "forma-3d.zip":
             members = ("source.png", "cutout.png", "raw.ply")
             resolution = job["options"].get("resolution")
-            if not resolution or not set(members).issubset(job["files"]):
+            if (
+                not resolution
+                or not set(members).issubset(job["files"])
+                or any((runs / key / f).is_symlink() for f in members)
+            ):
                 abort(404)
             bundle = BytesIO()
             with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED, compresslevel=2) as archive:
@@ -274,17 +339,48 @@ def create_app(runs: Path = RUNS):
             and not (name == "mask.png" and job.get("mask_ready"))
         ):
             abort(404)
+        if name in ("model.3mf", "model.stl"):
+            return send_from_directory(
+                runs / key,
+                name,
+                as_attachment=True,
+                download_name=f"forma-{key}{Path(name).suffix}",
+            )
         return send_from_directory(runs / key, name, as_attachment=bool(request.args.get("save")))
+
+    @app.post("/api/jobs/<key>/open-bambu")
+    def open_bambu(key):
+        job = get_job(key)
+        path = runs / key / "model.3mf"
+        if "model.3mf" not in job["files"] or path.is_symlink() or not path.is_file():
+            abort(400, "此任务尚未生成 3MF 文件。")
+        executable = printing.studio_path()
+        if not executable:
+            abort(409, "未发现 Bambu Studio，下载 3MF 后手动导入，或配置 FORMA_BAMBU_STUDIO。")
+        if not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY")):
+            abort(409, "当前没有图形桌面，请下载 3MF 后导入 Bambu Studio。")
+        try:
+            subprocess.Popen(
+                [executable, path.resolve()],
+                start_new_session=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            abort(409, "无法启动 Bambu Studio，请检查配置或下载 3MF。")
+        return jsonify(ok=True)
 
     @app.post("/api/jobs/<key>/open")
     def open_blend(key):
         job = get_job(key)
-        if "model.blend" not in job["files"]:
+        path = runs / key / "model.blend"
+        if "model.blend" not in job["files"] or path.is_symlink() or not path.is_file():
             abort(400, "模型尚未生成。")
         if not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY")):
             abort(409, "当前会话没有图形桌面，请下载 .blend 后打开。")
         subprocess.Popen(
-            [BLENDER, "--disable-autoexec", runs / key / "model.blend"],
+            [BLENDER, "--disable-autoexec", path],
             start_new_session=True,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,

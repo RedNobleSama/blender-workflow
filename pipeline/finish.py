@@ -1,0 +1,188 @@
+"""Immutable finishing recipes. Loaded by the local server and Blender."""
+
+from __future__ import annotations
+
+import math
+import re
+from pathlib import Path
+
+import numpy as np
+
+from .geometry import analyze, overhangs, read_glb
+
+AXES = {"x": 0, "y": 1, "z": 2}
+# Stored mesh axes are Blender X, Y, Z. All transforms are proper rotations.
+POSES = {
+    "upright": ((0, 1, 2), (1, 1, 1)),
+    "back": ((0, 2, 1), (1, 1, -1)),
+    "side": ((2, 1, 0), (1, 1, -1)),
+    "invert": ((0, 1, 2), (1, -1, -1)),
+}
+
+
+def _positive(v, max_value=2000):
+    return type(v) in (float, int) and 1 <= v <= max_value and math.isfinite(v)
+
+
+def recipe(values: dict, report: dict) -> dict:
+    allowed = {"digest", "keep", "pose", "axis", "mm", "ratio", "package", "bed"}
+    if type(values) is not dict or set(values) - allowed:
+        raise ValueError("只接受修整面板中的参数。")
+    if (
+        not isinstance(values.get("digest"), str)
+        or not re.fullmatch("[0-9a-f]{64}", values["digest"])
+        or values["digest"] != report["digest"]
+    ):
+        raise ValueError("模型已变化，请刷新部件列表。")
+    keep = values.get("keep")
+    if (
+        not isinstance(keep, list)
+        or not keep
+        or len(keep) > len(report["parts"])
+        or any(type(i) is not int or i < 0 or i >= len(report["parts"]) for i in keep)
+        or len(set(keep)) != len(keep)
+    ):
+        raise ValueError("至少保留一个有效部件，不能重复选择。")
+    pose = values.get("pose", "upright")
+    axis = values.get("axis", "max")
+    mm = values.get("mm")
+    ratio = values.get("ratio", 100)
+    package = values.get("package", False)
+    bed = values.get("bed")
+    if (
+        not isinstance(pose, str)
+        or pose not in POSES
+        or not isinstance(axis, str)
+        or axis not in ("max", *AXES)
+    ):
+        raise ValueError("请检查摆放方向和尺寸基准。")
+    if not _positive(mm):
+        raise ValueError("目标尺寸应在 1 到 2000 毫米之间。")
+    if type(ratio) is not int or ratio not in (100, 50, 25) or type(package) is not bool:
+        raise ValueError("请检查保留面数和打印选项。")
+    if bed is not None and (
+        not isinstance(bed, list) or len(bed) != 3 or not all(_positive(k, 5000) for k in bed)
+    ):
+        raise ValueError("请提供完整的 X、Y、Z 可用空间（毫米）。")
+    selected = [report["parts"][k] for k in sorted(keep)]
+    if package and not all(p["closed"] for p in selected):
+        raise ValueError(
+            "选中部件含开放边界、异常拓扑或体积方向问题。请修复后再导出打印文件，或仅生成 Blender 版本。"
+        )
+    lo = np.min([p["low"] for p in selected], axis=0)
+    hi = np.max([p["high"] for p in selected], axis=0)
+    result = {
+        "digest": values["digest"],
+        "keep": sorted(keep),
+        "pose": pose,
+        "axis": axis,
+        "mm": float(mm),
+        "ratio": ratio,
+        "package": package,
+        "bed": bed,
+    }
+    scale_to_mm((hi - lo)[list(POSES[pose][0])], result)
+    return result
+
+
+def scale_to_mm(span, settings):
+    axis = settings["axis"]
+    ref = float(max(span) if axis == "max" else span[AXES[axis]])
+    if not math.isfinite(ref) or ref <= 1e-9:
+        raise ValueError("该方向没有可用厚度，请改用其他尺寸基准。")
+    scale = settings["mm"] / ref
+    if max(span) * scale > 2000.0001:
+        raise ValueError("等比缩放后最长边超过 2000 毫米，请调小目标尺寸。")
+    return scale
+
+
+def validate_source(previous: dict, folder: Path):
+    if previous["status"] in ("queued", "running") or "model.glb" not in previous["files"]:
+        raise ValueError("请先完成模型导出。")
+    if folder.is_symlink() or previous["id"] != folder.name:
+        raise ValueError("任务记录无效。")
+    return folder / "model.glb"
+
+
+def preflight(folder, settings):
+    model = read_glb(folder / "original.glb")
+    check = analyze(model)
+    recipe(settings, check)
+    parts = [check["parts"][i] for i in settings["keep"]]
+    return {
+        "vertices": check["vertices"],
+        "triangles": check["triangles"],
+        "parts": len(check["parts"]),
+        "retained": len(parts),
+        "selected_triangles": sum(p["triangles"] for p in parts),
+        "selection_bounds": [
+            np.min([p["low"] for p in parts], axis=0).tolist(),
+            np.max([p["high"] for p in parts], axis=0).tolist(),
+        ],
+        "closed": all(p["closed"] for p in parts),
+        "colors": check["colors"],
+        "texture": check["texture"],
+    }
+
+
+def inspect_result(folder, settings, before):
+    mesh = read_glb(folder / "model.glb")
+    report = analyze(mesh)
+    actual = report["dimensions"]
+    axis = settings["axis"]
+    extent = 1000 * (max(actual) if axis == "max" else actual[AXES[axis]])
+    if abs(extent - settings["mm"]) > 0.002 or abs(mesh.points[:, 2].min()) > 0.000002:
+        raise ValueError("导出尺寸或底面偏移超出容差，已停止发布本次输出。")
+    if any(before[k] and not report[k] for k in ("texture", "colors")):
+        raise ValueError("导出时丢失颜色或贴图，已停止发布本次输出。")
+    if len(report["parts"]) != before["retained"] or (before["closed"] and not report["closed"]):
+        raise ValueError("修整后部件数量或拓扑发生异常，请回到原版本并提高保留比例。")
+    dims = [round(v * 1000, 4) for v in actual]
+    parts = report["parts"]
+    bed = settings["bed"]
+    return {
+        "digest": report["digest"],
+        "dimensions_mm": dims,
+        "parts": len(parts),
+        "triangles": report["triangles"],
+        "vertices": report["vertices"],
+        "ratio": round(100 * report["triangles"] / before["selected_triangles"], 2),
+        "volume_cm3": round(sum(p["volume"] for p in parts) * 1e6, 5) if report["closed"] else None,
+        "closed": report["closed"],
+        "floating": sum(p["low"][2] > 0.00001 for p in parts),
+        "overhang": overhangs(mesh) if report["closed"] else None,
+        "fits": None if not bed else all(a <= b + 0.001 for a, b in zip(dims, bed)),
+        "quality": {
+            k: report[k]
+            for k in (
+                "boundary_edges",
+                "non_manifold_edges",
+                "inconsistent_edges",
+                "split_vertices",
+                "degenerate_faces",
+            )
+        },
+    }
+
+
+def prepare_version(previous, folder, values):
+    import json
+    import shutil
+
+    from .geometry import MAX_GLB
+
+    origin = validate_source(previous, folder.parent / previous["id"])
+    if origin.is_symlink() or not origin.is_file() or origin.stat().st_size > MAX_GLB:
+        raise ValueError("没有可复用的本地 GLB。")
+    # Freeze the actual mesh before queueing. Re-run the checks on the new copy.
+    original = folder / "original.glb"
+    shutil.copyfile(origin, original)
+    settings = recipe(values, analyze(read_glb(original)))
+    (folder / "recipe.json").write_text(
+        json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return {
+        "stages": ["inspect", "blender"] + (["print"] if settings["package"] else []),
+        "resume_from": "finish",
+        "finish": settings,
+    }

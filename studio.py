@@ -1,9 +1,10 @@
 import errno
+import json
 import sys
 from argparse import ArgumentParser
 from pathlib import Path
 
-from pipeline import colab, workflow
+from pipeline import colab, finish, geometry, printing, workflow
 from pipeline.workflow import Job, Options, installed
 
 
@@ -14,6 +15,23 @@ def main():
     serve.add_argument("--port", default=8765, type=int)
     commands.add_parser("doctor", help="检查运行环境和模型文件")
     commands.add_parser("colab-check", help="检测 H3 保存的算力连接及模型，不提交任务")
+    inspect = commands.add_parser("inspect", help="检查已生成 GLB 的尺寸和分离部件")
+    inspect.add_argument("job_id")
+    refine = commands.add_parser("finish", help="保留选中部件、调整尺寸并创建新版本")
+    refine.add_argument("job_id")
+    refine.add_argument("--mm", type=float, required=True, help="目标尺寸（毫米）")
+    refine.add_argument(
+        "--axis", choices=["max", "x", "y", "z"], default="max", help="默认按最长边等比换算"
+    )
+    refine.add_argument("--pose", choices=list(finish.POSES), default="upright")
+    refine.add_argument(
+        "--ratio", choices=[100, 50, 25], type=int, default=100, help="主体三角面保留百分比"
+    )
+    refine.add_argument("--keep", nargs="+", type=int, help="保留的部件序号，从 1 开始，默认全部")
+    refine.add_argument("--print-files", action="store_true", help="同时生成几何 3MF 和 STL")
+    refine.add_argument(
+        "--bed", nargs=3, metavar=("X", "Y", "Z"), type=float, help="可用空间参考，单位毫米"
+    )
     run = commands.add_parser("run", help="从提示词、参考图或网格生成模型")
     source = run.add_mutually_exclusive_group(required=True)
     source.add_argument("--prompt", help="中文或英文描述")
@@ -51,6 +69,7 @@ def main():
         status = installed()
         for key, ok in status.items():
             print("✓" if ok else "缺少", key)
+        print("✓" if printing.studio_path() else "未检测到", "Bambu Studio（可选）")
         return int(not all(status.values()))
     if args.command == "colab-check":
         try:
@@ -63,6 +82,43 @@ def main():
             print("✓" if engines[key] else "未就绪", label)
         print("✓" if result["tripo"] else "未就绪", "TripoSR")
         return int(not any(engines.values()) and not result["tripo"])
+    if args.command in ("inspect", "finish"):
+        if not workflow.ID_RE.fullmatch(args.job_id):
+            parser.error("请指定有效的任务编号。")
+        try:
+            folder = workflow.RUNS / args.job_id
+            prior = workflow.read_job(folder)
+            source = finish.validate_source(prior, folder)
+            result = geometry.analyze(geometry.read_glb(source))
+            print(f"部件 {len(result['parts'])} 个，三角面 {result['triangles']:,} 个")
+            for p in result["parts"]:
+                print(
+                    f"部件 {p['id'] + 1}  顶点 {p['vertices']:,}  三角面 {p['triangles']:,}  {'封闭' if p['closed'] else '需检查'}"
+                )
+            if args.command == "inspect":
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+                return 0
+            keep = [i - 1 for i in args.keep] if args.keep else list(range(len(result["parts"])))
+            job = Job.refine(
+                prior,
+                {
+                    "digest": result["digest"],
+                    "keep": keep,
+                    "mm": args.mm,
+                    "axis": args.axis,
+                    "pose": args.pose,
+                    "ratio": args.ratio,
+                    "package": args.print_files,
+                    "bed": args.bed,
+                },
+            )
+            print(job.folder, flush=True)
+            job.execute()
+            print(json.dumps(job.data["result"], ensure_ascii=False, indent=2))
+        except (ValueError, RuntimeError, OSError) as exc:
+            print(f"模型处理失败，{exc}", file=sys.stderr)
+            return 1
+        return 0
     if args.command == "run":
         if args.mesh and args.mode:
             parser.error("--mesh 会直接进入 Blender，无需指定 --mode。")

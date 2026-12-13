@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import colab, progress, worker
+from . import colab, finish, printing, progress, worker
 from .checkpoints import restore
 from .mesh_input import import_mesh
 from .prepare import EXCLUDE, ROOT, SEGMENTER, STYLE, TRANSLATOR, cutout, english, save_input
@@ -27,12 +27,15 @@ TRIPO = ROOT / ".runtime/venv-3d/bin/python"
 BLENDER = ROOT / ".runtime/blender/blender"
 THREADS = str(min(8, os.cpu_count() or 1))
 STAGES = {
+    "inspect": "网格体检",
+    "print": "生成打印文件",
     "source": "准备参考图",
     "generate": "Stable Diffusion 生图",
     "cutout": "提取主体",
     "reconstruct": "TripoSR 三维重建",
     "blender": "Blender 建模与渲染",
 }
+FINISH_MEDIA = ("original.glb", "recipe.json", "mesh-report.json", "model.3mf", "model.stl")
 MEDIA = ("source.png", "cutout.png", "raw.ply", "model.blend", "model.glb", "preview.png")
 
 
@@ -189,6 +192,7 @@ class Job:
         resume_from="",
         mask=None,
         fill=85,
+        finish_opts=None,
     ):
         if previous is not None:
             if (
@@ -206,7 +210,11 @@ class Job:
             raise ValueError("请指定原任务。")
         if not 55 <= fill <= 95:
             raise ValueError("主体占比应在 55% 到 95% 之间。")
-        opts.validate(source is not None or previous is not None)
+        if finish_opts is not None:
+            if previous is None or resume_from != "finish" or opts != Options(mode="finish"):
+                raise ValueError("模型修整仅支持已有的本地模型。")
+        else:
+            opts.validate(source is not None or previous is not None)
         self.opts = opts
         self.cancel_event = threading.Event()
         self.target = (
@@ -227,7 +235,9 @@ class Job:
             stages.append("blender")
         info = {"stages": stages, "reused": [], "fill": fill, "mask_ready": False}
         try:
-            if previous is not None:
+            if finish_opts is not None:
+                info.update(finish.prepare_version(previous, self.folder, finish_opts))
+            elif previous is not None:
                 info.update(restore(previous, self.folder, resume_from, opts.mode, mask))
             elif opts.mode == "mesh":
                 with source.open("rb") if isinstance(source, Path) else nullcontext(source) as file:
@@ -257,6 +267,20 @@ class Job:
             # Only the new, unpublished folder belongs to this attempt.
             shutil.rmtree(self.folder)
             raise
+
+    @classmethod
+    def refine(cls, previous, values, *, root=None):
+        if type(values) is not dict:
+            raise ValueError("请提供模型修整参数。")
+        return cls(
+            Options(mode="finish"),
+            name=previous["title"],
+            parent=previous["id"],
+            root=root,
+            previous=previous,
+            resume_from="finish",
+            finish_opts=values,
+        )
 
     @classmethod
     def resume(
@@ -308,7 +332,8 @@ class Job:
         )
 
     def media(self):
-        return [f for f in MEDIA if (self.folder / f).is_file()]
+        media = MEDIA + FINISH_MEDIA if self.opts.mode == "finish" else MEDIA
+        return [f for f in media if (self.folder / f).is_file()]
 
     def persist(self, **kwargs):
         self.data.update(kwargs)
@@ -398,10 +423,29 @@ class Job:
             raise
         return self.folder
 
+    def print_event(self, label, current, total):
+        self.check()
+        phases = {"写入 STL": 0, "写入 3MF 顶点": 1, "写入 3MF 三角面": 2, "校验打印文件": 3}
+        self.persist(
+            activity=progress.activity(
+                label,
+                (phases[label] + current / total) / 4,
+                current=current,
+                total=total,
+                unit="项",
+            )
+        )
+
     def perform(self, stage: str):
         o = self.opts
         cut = self.folder / "cutout.png"
         raw = self.folder / "raw.ply"
+        if stage == "inspect":
+            self.persist(input_report=finish.preflight(self.folder, self.data["finish"]))
+            return
+        if stage == "print":
+            printing.export_print(self.folder, self.data["result"], self.print_event)
+            return
         if stage == "source":
             return
         if stage == "generate":
@@ -453,6 +497,9 @@ class Job:
                 ]
             )
         elif stage == "blender":
+            source = raw if o.mode in ("tripo", "mesh") else cut
+            if o.mode == "finish":
+                source = self.folder / "original.glb"
             self.run_command(
                 [
                     BLENDER,
@@ -467,7 +514,7 @@ class Job:
                     "pipeline/blender_scene.py",
                     "--",
                     "--input",
-                    raw if o.mode in ("tripo", "mesh") else cut,
+                    source,
                     "--output-dir",
                     self.folder,
                 ]
@@ -475,4 +522,19 @@ class Job:
             for name in ("model.blend", "model.glb", "preview.png"):
                 if not (self.folder / name).stat().st_size:
                     raise RuntimeError(f"Blender 未能正确导出 {name}。")
-            self.persist(stats=json.loads((self.folder / "stats.json").read_text()))
+            stats = json.loads((self.folder / "stats.json").read_text())
+            if o.mode == "finish":
+                report = finish.inspect_result(
+                    self.folder, self.data["finish"], self.data["input_report"]
+                )
+                summary = {
+                    "input": self.data["input_report"],
+                    "settings": self.data["finish"],
+                    "result": report,
+                    "note": "仅检查几何和尺寸，未验证自交、壁厚、支撑、材料、设备或打印效果。",
+                }
+                (self.folder / "mesh-report.json").write_text(
+                    json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+                )
+                self.persist(result=report)
+            self.persist(stats=stats)

@@ -1,7 +1,7 @@
 """Build a standalone Blender scene and export the selected asset as binary glTF.
 
 Run inside Blender 4.5 with --python-exit-code 1 -P ... -- --input ... --output-dir ...
-Input is either a vertex-colored PLY (Z up, facing -Y) or a transparent PNG.
+Input is a vertex-colored PLY, a transparent PNG, or a validated Forma GLB.
 """
 
 import argparse
@@ -206,7 +206,7 @@ def normalize(obj):
     return xyz
 
 
-def studio(scene, xyz, textured):
+def studio(scene, xyz, textured, scale=1.0):
     """Frame the actual projected silhouette and use a soft three-light setup."""
     studio_collection = bpy.data.collections.new("Studio")
     scene.collection.children.link(studio_collection)
@@ -249,6 +249,16 @@ def studio(scene, xyz, textured):
     scene.world.color = (0.42, 0.45, 0.52)
     bpy.context.view_layer.update()
     for item in studio_collection.objects:
+        if scale != 1:
+            item.location *= scale
+            if item.type == "CAMERA":
+                item.data.ortho_scale *= scale
+                item.data.clip_start = max(0.000001, scale * 0.01)
+            elif item.type == "LIGHT":
+                item.data.energy *= scale**2
+                item.data.size *= scale
+            elif item.type == "MESH":
+                item.scale *= scale
         item.hide_set(True)
     for area in bpy.context.screen.areas:
         if area.type == "VIEW_3D":
@@ -256,7 +266,9 @@ def studio(scene, xyz, textured):
             space.shading.color_type = "TEXTURE" if textured else "VERTEX"
             view = space.region_3d
             view.view_rotation = camera.rotation_euler.to_quaternion()
-            view.view_location, view.view_distance = center, 3.6
+            view.view_location, view.view_distance = center * scale, 3.6 * scale
+            if scale != 1:
+                space.clip_start = max(0.000001, scale * 0.01)
             view.view_perspective = "ORTHO"
 
 
@@ -300,12 +312,24 @@ def main():
     path, out = args.input.resolve(), args.output_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
     mode = path.suffix.lower().lstrip(".")
-    if mode not in ("png", "ply"):
-        parser.error("输入应为 PNG 或 PLY 文件。")
+    if mode not in ("png", "ply", "glb"):
+        parser.error("输入应为 PNG、PLY 或 Forma GLB 文件。")
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.preferences.filepaths.save_version = 0
-    obj = from_png(path) if mode == "png" else from_ply(path)
+    scene = bpy.context.scene
+    scale = 1.0
+    textured = mode == "png"
+    if mode == "glb":
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from pipeline import blender_finish
+
+        obj, settings, textured = blender_finish.build(path, out, surface, set_color)
+    else:
+        obj = from_png(path) if mode == "png" else from_ply(path)
     xyz = normalize(obj)
+    studio_xyz = xyz
+    if mode == "glb":
+        xyz, scale = blender_finish.real_scale(obj, xyz, settings, scene)
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj
     mesh = obj.data
@@ -317,6 +341,8 @@ def main():
         "dimensions": np.ptp(xyz, axis=0).tolist(),
         "quality": mesh_report(mesh),
     }
+    if mode == "glb":
+        stats["dimensions_mm"] = (np.ptp(xyz, axis=0) * 1000).astype(float).round(4).tolist()
     samples = 12
     print(f"FORMA_EVENT mesh 1 {samples}", flush=True)
     bpy.ops.export_scene.gltf(
@@ -327,8 +353,7 @@ def main():
         export_vertex_color="MATERIAL",
     )
     print(f"FORMA_EVENT export 2 {samples}", flush=True)
-    scene = bpy.context.scene
-    studio(scene, xyz, mode == "png")
+    studio(scene, studio_xyz, textured, scale)
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.cycles.samples = samples

@@ -7,6 +7,8 @@ import re
 SIGNAL = re.compile(r"^FORMA_EVENT ([a-z_]+) (\d{1,10}) (\d{1,10})$")
 RENDER = re.compile(r"\| Sample (\d+)/(\d+)\s*$")
 LABELS = {
+    "inspect": "核对模型和部件选择",
+    "print": "检查打印几何",
     "source": "读取参考图",
     "generate": "准备提示词与生图模型",
     "cutout": "提取主体与透明蒙版",
