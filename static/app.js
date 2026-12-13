@@ -6,11 +6,12 @@ import { createHull } from './hull.js?v=16';
 import { createFlow } from './flow.js?v=16';
 import { createCandidates } from './candidates.js?v=14';
 import { createTrials } from './trials.js?v=18';
-import { createFinish } from './finish.js?v=18';
+import { createFinish } from './finish.js?v=19';
 import { createLibrary, versionTitle } from './library.js?v=18';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
 const token = $('meta[name="studio-token"]').content;
+const remoteClient = document.body.hasAttribute('data-remote');
 const labels = {
   views: '三视图输入',
   hull: '轮廓重建',
@@ -800,6 +801,7 @@ $$('#tabs [data-file], #hullSwitch button').forEach(
 $('#finish').onclick = () => finish.open(current);
 $('#bambu').onclick = () => finish.handoff(current, hasBambu);
 $('#open').onclick = async () => {
+  if (remoteClient) return makeLink(current, 'model.blend').click();
   try {
     await request('/api/jobs/' + current.id + '/open', new FormData());
     toast('正在启动 Blender…');
@@ -899,7 +901,7 @@ function render(job) {
   $('#finish').hidden = !hasModel;
   $('#bambu').hidden = !job.files.includes('model.3mf');
   $('.actions').hidden = busy(job);
-  $('#open').hidden = !hasModel;
+  $('#open').hidden = !hasModel || (remoteClient && !job.files.includes('model.blend'));
   $('#reuse').hidden = !hasSource || job.status === 'review';
   $('#reuse span').textContent = job.hull ? '套用三视图' : '用此图建模';
   $('#reuse').title = job.hull ? '重新核对三视图并生成新版本' : '用这张参考图重新建模';
@@ -1001,7 +1003,13 @@ async function historyList(full = false) {
   const complete = Object.values(installed).every(Boolean);
   viewsReady = installed['三视图'] && installed.Blender && installed['IS-Net'];
   viewsOnly = viewsReady && !installed.TripoSR && !installed['Stable Diffusion'];
-  $('#health span').textContent = complete ? '本地就绪' : viewsReady ? '三视图就绪' : '环境不完整';
+  $('#health span').textContent = complete
+    ? remoteClient
+      ? '主机就绪'
+      : '本地就绪'
+    : viewsReady
+      ? '三视图就绪'
+      : '环境不完整';
   $('#health').classList.toggle('warn', !complete && !viewsOnly);
   $('#deps').replaceChildren();
   for (const [label, ok] of Object.entries(installed)) {

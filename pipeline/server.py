@@ -1,13 +1,15 @@
-"""Loopback-only studio with a single CPU worker."""
+"""Forma studio with a configurable IPv4 listener and a single CPU worker."""
 
 import json
 import os
 import secrets
+import socket
 import subprocess
 import tempfile
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from ipaddress import IPv4Address, ip_address
 from pathlib import Path
 from threading import BoundedSemaphore, RLock
 
@@ -32,11 +34,26 @@ from . import (
 from .workflow import BLENDER, ID_RE, ROOT, RUNS, Job, Options, installed, read_job
 
 
-def create_app(runs: Path = RUNS):
+def _on_desktop():
+    # Only the direct loopback peer can open programs in the server's desktop session.
+    try:
+        return ip_address(request.remote_addr).is_loopback
+    except ValueError:
+        return False
+
+
+def create_app(runs: Path = RUNS, *, host: str = "127.0.0.1"):
     app = Flask(
         __name__, static_folder=str(ROOT / "static"), template_folder=str(ROOT / "templates")
     )
-    app.config.update(MAX_CONTENT_LENGTH=33 * 1024**2, TRUSTED_HOSTS=["127.0.0.1", "localhost"])
+    app.config["MAX_CONTENT_LENGTH"] = 33 * 1024**2
+    host = str(IPv4Address(host))
+    names = {"localhost", "127.0.0.1", host}
+    if host == "0.0.0.0":
+        machine = socket.gethostname().lower()
+        names.update((machine, machine.split(".")[0] + ".local"))
+    else:
+        app.config["TRUSTED_HOSTS"] = sorted(names)
     runs.mkdir(parents=True, exist_ok=True)
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="workflow")
     slots = BoundedSemaphore(5)
@@ -53,8 +70,19 @@ def create_app(runs: Path = RUNS):
 
     @app.before_request
     def protect():
+        # A wildcard listener receives the actual interface IP in Host, including
+        # addresses assigned after startup. Do not trust arbitrary DNS names.
+        if host == "0.0.0.0":
+            name = request.host.partition(":")[0].lower()
+            if name not in names:
+                try:
+                    IPv4Address(name)
+                except ValueError:
+                    abort(400, "请使用运行 Forma 的电脑的 IPv4 地址访问。")
         if request.method == "POST" and request.headers.get("X-Studio") != token:
             abort(403, "请刷新工作台页面后再试。")
+        if request.endpoint in {"open_blend", "open_bambu"} and not _on_desktop():
+            abort(403, "远程访问时请下载文件，在自己的设备上打开。")
 
     @app.after_request
     def headers(response):
@@ -118,7 +146,10 @@ def create_app(runs: Path = RUNS):
     @app.get("/")
     def index():
         return render_template(
-            "index.html", token=token, separate_library=runs.resolve() != RUNS.resolve()
+            "index.html",
+            token=token,
+            separate_library=runs.resolve() != RUNS.resolve(),
+            remote=not _on_desktop(),
         )
 
     def history_summary(key, job):
@@ -792,13 +823,20 @@ def create_app(runs: Path = RUNS):
     return app
 
 
-def serve_local(port: int, *, runs: Path = RUNS):
+def serve_local(port: int, *, runs: Path = RUNS, host: str = "127.0.0.1"):
     from waitress import serve
 
-    print(f"Forma · 造物工坊 http://127.0.0.1:{port}   Ctrl+C 停止", flush=True)
+    address = IPv4Address(host)
+    local = "127.0.0.1" if address.is_unspecified else str(address)
+    print(f"Forma · 造物工坊 http://{local}:{port}   Ctrl+C 停止", flush=True)
+    if not address.is_loopback:
+        print(
+            f"监听 {address}:{port}，其他设备可查看记录、下载文件和提交任务。仅在可信网络使用。",
+            flush=True,
+        )
     serve(
-        create_app(runs),
-        host="127.0.0.1",
+        create_app(runs, host=str(address)),
+        host=str(address),
         port=port,
         threads=4,
         max_request_body_size=34 * 1024**2,

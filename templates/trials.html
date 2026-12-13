@@ -1,7 +1,7 @@
 <dialog id="trialDialog" aria-labelledby="trialTitle">
   <div class="heading">
     <h2 id="trialTitle">试切与试印</h2>
-    <span id="trialNotice">仅本机计算，不向打印机发送作业</span>
+    <span id="trialNotice">{{ '仅主机计算' if remote else '仅本机计算' }}，不向打印机发送作业</span>
     <button class="border" id="trialExport" title="导出本版记录 JSON，包含试印备注" aria-label="导出试印记录，包含备注" disabled>{{ icon('download') }}<span>导出记录</span></button>
     <button class="plain" id="trialRefresh" title="刷新记录" aria-label="刷新试印记录">{{ icon('refresh-cw') }}</button>
     <button class="plain close" aria-label="关闭试印面板">{{ icon('x') }}</button>
@@ -28,7 +28,7 @@
           </select></label>
           <button type="submit" class="dark" id="trialGo">{{ icon('play') }}<span>开始离线试切</span></button>
         </fieldset>
-        <div class="trialHint" id="trialHelp">调用本机 Bambu Studio 计算估时和用料。只保存摘要，临时文件随试切清理。实际打印前请按设备配置重新切片并检查首层和支撑。</div>
+        <div class="trialHint" id="trialHelp">调用{{ '主机上的' if remote else '本机' }} Bambu Studio 计算估时和用料。只保存摘要，临时文件随试切清理。实际打印前请按设备配置重新切片并检查首层和支撑。</div>
       </form>
       <form id="trialRealForm" hidden>
         <fieldset id="trialRealFields">

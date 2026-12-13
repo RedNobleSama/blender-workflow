@@ -666,10 +666,13 @@ export function createFinish({ request, select, fileURL, toast, makeLink, openTr
     $('#openTrials').hidden = !j.files.includes('model.stl');
     $('#openTrials').onclick = () => openTrials(j);
     const launch = $('#launchBambu');
-    launch.hidden = !available;
-    $('#handoffHint').textContent = available
-      ? '只启动本机切片软件，不会连接打印机或发送打印任务。'
-      : '未检测到本机 Bambu Studio。可下载文件，在装有切片软件的电脑上导入。';
+    const remote = document.body.hasAttribute('data-remote');
+    launch.hidden = remote || !available;
+    $('#handoffHint').textContent = remote
+      ? '远程访问时，请下载 3MF，在自己的设备上用 Bambu Studio 打开。'
+      : available
+        ? '只启动本机切片软件，不会连接打印机或发送打印任务。'
+        : '未检测到本机 Bambu Studio。可下载文件，在装有切片软件的电脑上导入。';
     launch.onclick = async () => {
       launch.disabled = true;
       try {

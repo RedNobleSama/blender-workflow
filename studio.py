@@ -1,17 +1,33 @@
 import errno
 import json
+import os
 import sys
 from argparse import ArgumentParser
+from ipaddress import IPv4Address
 from pathlib import Path
 
 from pipeline import archives, colab, finish, geometry, hull, printing, workflow
 from pipeline.workflow import Job, Options, installed
 
 
+def serve_host(override: str | None) -> str:
+    """Keep an installation's network choice separate from its model libraries."""
+    host = override if override is not None else os.getenv("FORMA_HOST")
+    if host is None:
+        try:
+            host = (workflow.ROOT / ".runtime" / "serve-host").read_text(encoding="ascii").strip()
+        except FileNotFoundError:
+            host = "127.0.0.1"
+    return "127.0.0.1" if host == "localhost" else str(IPv4Address(host))
+
+
 def main():
     parser = ArgumentParser(description="Forma · 造物工坊（Stable Diffusion → Blender）")
     commands = parser.add_subparsers(dest="command")
     serve = commands.add_parser("serve", help="启动造物工坊（默认）")
+    serve.add_argument(
+        "--host", metavar="IP", help="监听 IPv4 地址。0.0.0.0 允许所有网卡访问，127.0.0.1 仅限本机"
+    )
     serve.add_argument("--port", default=8765, type=int)
     doctor = commands.add_parser("doctor", help="检查运行环境和模型文件")
     doctor.add_argument("--views", action="store_true", help="仅检查三视图建模环境")
@@ -365,12 +381,19 @@ def main():
     if not 1 <= port <= 65535:
         parser.error("端口必须在 1 到 65535 之间。")
     try:
-        serve_local(port, runs=runs)
+        host = serve_host(getattr(args, "host", None))
+    except (ValueError, OSError):
+        parser.error("请检查 --host、FORMA_HOST 或 .runtime/serve-host，填写单个 IPv4 地址。")
+    try:
+        serve_local(port, host=host, runs=runs)
     except OSError as exc:
+        if exc.errno == errno.EADDRNOTAVAIL:
+            parser.error(f"本机没有可用的地址 {host}，请检查 --host。")
         if exc.errno != errno.EADDRINUSE:
             raise
+        address = "127.0.0.1" if host == "0.0.0.0" else host
         print(
-            f"端口 {port} 已占用。如果工作台已经运行，直接访问 http://127.0.0.1:{port}/ 即可。"
+            f"端口 {port} 已占用。如果工作台已经运行，直接访问 http://{address}:{port}/ 即可。"
             "也可用 ./studio serve --port 指定其他端口。",
             file=sys.stderr,
         )
