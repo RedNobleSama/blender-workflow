@@ -42,7 +42,7 @@ def _text(value, limit, multiline=False):
     return value.strip()
 
 
-def _validate(values):
+def validate_annotation(values):
     if (
         type(values) is not dict
         or values.keys() != DEFAULTS.keys()
@@ -64,7 +64,7 @@ def annotation(folder: Path):
         info = path.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_ANNOTATION:
             raise ValueError
-        return _validate(json.loads(path.read_bytes()))
+        return validate_annotation(json.loads(path.read_bytes()))
     except FileNotFoundError:
         return DEFAULTS.copy()
     except (OSError, ValueError, RecursionError):
@@ -74,7 +74,7 @@ def annotation(folder: Path):
 
 def update(folder: Path, values):
     """Caller serializes the read/check/replace sequence for this local server."""
-    data = _validate(values)
+    data = validate_annotation(values)
     old = annotation(folder)
     if old.get("unreadable"):
         raise Conflict("版本备注文件不可读，已保留原文件。")

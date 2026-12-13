@@ -4,6 +4,7 @@ import json
 import os
 import secrets
 import subprocess
+import tempfile
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
@@ -13,7 +14,7 @@ from threading import BoundedSemaphore, RLock
 from flask import Flask, abort, jsonify, render_template, request, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException
 
-from . import audit, colab, finish, geometry, library, printing
+from . import archives, audit, colab, finish, geometry, library, printing
 from .workflow import BLENDER, ID_RE, ROOT, RUNS, Job, Options, installed, read_job
 
 
@@ -30,6 +31,7 @@ def create_app(runs: Path = RUNS):
     analyze_lock = RLock()
     annotation_lock = RLock()
     audit_slot = BoundedSemaphore(1)
+    backup_slot = BoundedSemaphore(1)
     token = secrets.token_urlsafe(24)
 
     @app.before_request
@@ -83,7 +85,9 @@ def create_app(runs: Path = RUNS):
 
     @app.get("/")
     def index():
-        return render_template("index.html", token=token)
+        return render_template(
+            "index.html", token=token, separate_library=runs.resolve() != RUNS.resolve()
+        )
 
     @app.get("/api/jobs")
     def history():
@@ -156,6 +160,39 @@ def create_app(runs: Path = RUNS):
             abort(400, str(exc) if isinstance(exc, ValueError) else "请检查版本信息。")
         except OSError:
             abort(500, "本地保存失败，请检查目录权限和磁盘空间。")
+
+    @app.post("/api/jobs/<key>/backup")
+    def backup(key):
+        get_job(key)
+        if request.content_length or request.form or request.files:
+            abort(400, "备份请求无需上传文件或参数。")
+        if not backup_slot.acquire(blocking=False):
+            abort(429, "正在准备另一份备份，请稍后再试。")
+        try:
+            # The response owns the stream after send_file. Discard incomplete ZIPs.
+            bundle = tempfile.SpooledTemporaryFile(max_size=8 * 1024**2, mode="w+b")  # noqa: SIM115
+            try:
+                stats = archives.write(runs, bundle, key=key, limit=archives.BROWSER_LIMIT)
+                length = bundle.tell()
+                bundle.seek(0)
+                result = send_file(
+                    bundle,
+                    mimetype="application/zip",
+                    as_attachment=True,
+                    download_name=f"forma-{key}.forma.zip",
+                )
+                result.content_length = length
+                result.headers["X-Forma-Records"] = str(stats["jobs"])
+                return result
+            except BaseException:
+                bundle.close()
+                raise
+        except ValueError as exc:
+            abort(400, str(exc))
+        except OSError:
+            abort(500, "本地备份失败，请检查记录和可用空间。")
+        finally:
+            backup_slot.release()
 
     @app.post("/api/colab/check")
     def check_colab():
@@ -465,12 +502,12 @@ def create_app(runs: Path = RUNS):
     return app
 
 
-def serve_local(port: int):
+def serve_local(port: int, *, runs: Path = RUNS):
     from waitress import serve
 
     print(f"Forma · 造物工坊 http://127.0.0.1:{port}   Ctrl+C 停止", flush=True)
     serve(
-        create_app(),
+        create_app(runs),
         host="127.0.0.1",
         port=port,
         threads=4,

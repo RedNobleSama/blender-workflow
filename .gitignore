@@ -2,6 +2,8 @@
 .venv/
 models/
 runs/
+*.forma.zip
+.forma-restore-*/
 *.py[cod]
 __pycache__/
 .ruff_cache/

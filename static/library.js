@@ -23,6 +23,7 @@ function warn(el, message = '') {
 
 export function createLibrary({
   request,
+  token,
   historyList,
   select,
   busy,
@@ -326,6 +327,67 @@ export function createLibrary({
       if (drawer.open) render();
     }
   }
+  const backup = $('#backupFamily'),
+    bar = $('#backupProgress'),
+    status = $('#backupStatus');
+  let controller;
+  editor.addEventListener('close', () => controller?.abort());
+  $('#privateBackup').addEventListener('toggle', (event) => {
+    if (event.target.open) event.target.scrollIntoView({ block: 'nearest' });
+  });
+  backup.onclick = async () => {
+    if (controller) return;
+    const draft = editing;
+    const key = draft.id;
+    controller = new AbortController();
+    const { signal } = controller;
+    backup.disabled = true;
+    bar.hidden = false;
+    bar.removeAttribute('value');
+    status.classList.remove('error');
+    warn(status, '正在打包已保存的同源任务…');
+    try {
+      const response = await fetch(byId(key) + '/backup', {
+        method: 'POST',
+        headers: { 'X-Studio': token },
+        signal,
+      });
+      if (!response.ok)
+        throw new Error(
+          (await response.json().catch(() => ({}))).error || '无法备份，请刷新记录后再试。',
+        );
+      const length = Number(response.headers.get('Content-Length'));
+      const total = response.headers.get('X-Forma-Records');
+      const reader = response.body.getReader(),
+        chunks = [];
+      let loaded = 0;
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        loaded += value.byteLength;
+        chunks.push(value);
+        if (length > 0) bar.value = loaded / length;
+        warn(status, '正在接收 ' + bytes(loaded) + (length ? ' / ' + bytes(length) : ''));
+      }
+      if (signal.aborted || editing !== draft || !editor.open) return;
+      if (!loaded || (length && length !== loaded)) throw new Error('未收到完整备份，请重试。');
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob(chunks, { type: 'application/zip' }));
+      link.download = 'forma-' + key + '.forma.zip';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      warn(status, '已交给浏览器下载 · ' + total + ' 条记录 · ' + bytes(loaded));
+    } catch (e) {
+      if (!signal.aborted && editing === draft) {
+        status.classList.add('error');
+        warn(status, e.message || '下载备份失败，请重试。');
+      }
+    } finally {
+      controller = null;
+      backup.disabled = false;
+      bar.hidden = true;
+    }
+  };
   function editVersion(job) {
     // Preserve this revision while later history polls update the list.
     editing = { ...job, annotation: { ...defaults, ...job.annotation } };
@@ -338,6 +400,9 @@ export function createLibrary({
     $('#versionNote').value = a.note;
     $('#versionFavorite').checked = a.favorite;
     $('#familyInfo').textContent = usage(family(job.id));
+    $('#privateBackup').open = false;
+    $('#backupCount').textContent = '原记录 ' + $('#familyInfo').textContent;
+    warn(status);
     const source = inputs(job);
     $('#copyInputs').hidden = !source || !(source.options.prompt || source.files.includes('source.png'));
     $('#copyFinish').hidden = !job.finish || !records.has(job.parent);

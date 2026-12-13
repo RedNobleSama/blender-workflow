@@ -663,3 +663,92 @@
     display: none;
   }
 }
+
+#separateLibrary {
+  color: #ffcb83;
+}
+#privateBackup {
+  margin: 17px 0 0;
+  background: #0c1626;
+  border: 1px solid #2d4055;
+  border-radius: 9px;
+  padding: 0 12px;
+}
+#privateBackup[open] {
+  padding-bottom: 14px;
+}
+#privateBackup summary {
+  font-size: 13px;
+  font-weight: 500;
+  height: 42px;
+  color: #d4ddec;
+  justify-content: flex-start;
+  gap: 7px;
+}
+#privateBackup summary span {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--violet);
+  margin-left: auto;
+}
+#privateBackup summary .icon:first-child {
+  color: var(--cyan);
+}
+#privateBackup summary .icon:last-child {
+  margin-left: 0;
+}
+#privateBackup p {
+  font-size: 12px;
+  color: #bac9dd;
+  line-height: 1.65;
+  white-space: normal;
+}
+#privateBackup .backupActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 11px 0 13px;
+  font-size: 12px;
+}
+#backupFamily {
+  font-size: 12px;
+  height: 34px;
+  padding-inline: 11px;
+  color: var(--cyan);
+}
+#privateBackup #backupStatus {
+  margin-bottom: 10px;
+  color: var(--cyan);
+  overflow-wrap: anywhere;
+}
+#privateBackup #backupStatus.error {
+  color: var(--warn);
+}
+#backupProgress {
+  display: block;
+  accent-color: var(--cyan);
+  height: 7px;
+  width: 100%;
+  margin-bottom: 6px;
+}
+#privateBackup code {
+  display: block;
+  overflow-wrap: anywhere;
+  font: 11px/1.6 var(--mono);
+  color: var(--dim);
+  margin-top: 4px;
+}
+@media (max-width: 389px) {
+  #privateBackup {
+    padding-inline: 9px;
+  }
+  #privateBackup summary {
+    gap: 4px;
+    font-size: 12px;
+  }
+  #privateBackup summary .icon:first-child {
+    display: none;
+  }
+}

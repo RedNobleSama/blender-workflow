@@ -31,6 +31,7 @@ try {
       u.origin === origin &&
       (req.method() === 'GET' ||
         u.pathname === '/api/jobs/' + large + '/annotation' ||
+        u.pathname === '/api/jobs/' + large + '/backup' ||
         u.pathname === '/api/jobs/' + batch + '/continue')
     )
       return route.continue();
@@ -131,6 +132,17 @@ try {
   await click('#saveVersion');
   await get('#versionEditor').waitFor({ state: 'hidden' });
   assert.equal(await get('#title').innerText(), '原面数 · 80 mm');
+  await click(row + ' .editVersion');
+  await click('#privateBackup summary');
+  const [archive] = await Promise.all([page.waitForEvent('download'), click('#backupFamily')]);
+  assert.equal(archive.suggestedFilename(), 'forma-' + large + '.forma.zip');
+  assert.match(await get('#backupStatus').innerText(), /3 条记录/);
+  const backup = await readFile(await archive.path());
+  assert(backup.includes(Buffer.from('forma-backup.json')));
+  assert(backup.includes(Buffer.from(large + '/.version.json')));
+  assert(!backup.includes(Buffer.from(batch + '/job.json')));
+  assert(!backup.includes(Buffer.from('run.log')));
+  await page.keyboard.press('Escape');
   await get('#historySearch').fill('无此条目');
   assert.equal(await get('.record').count(), 0);
   await get('#historySearch').fill('薄处复核');

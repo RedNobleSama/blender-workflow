@@ -3,7 +3,7 @@ import { createSheet } from './sheet.js?v=9';
 import { createFlow } from './flow.js?v=8';
 import { createCandidates } from './candidates.js?v=8';
 import { createFinish } from './finish.js?v=9';
-import { createLibrary, versionTitle } from './library.js?v=9';
+import { createLibrary, versionTitle } from './library.js?v=10';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
 const token = $('meta[name="studio-token"]').content;
@@ -921,6 +921,7 @@ async function historyList(full = false) {
 $('#health').onclick = () => $('#system').showModal();
 const library = createLibrary({
   request,
+  token,
   historyList,
   select,
   busy,

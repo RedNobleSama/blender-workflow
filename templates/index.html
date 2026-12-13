@@ -5,20 +5,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="studio-token" content="{{ token }}">
-<title>Forma · 造物工坊</title>
+<title>Forma · 造物工坊{% if separate_library %} · 独立库{% endif %}</title>
 <link rel="icon" href="/static/mark.svg">
 <link rel="stylesheet" href="/static/style.css?v=3">
 <link rel="stylesheet" href="/static/flow.css?v=3">
 <link rel="stylesheet" href="/static/finish.css?v=7">
-<link rel="stylesheet" href="/static/library.css?v=7">
+<link rel="stylesheet" href="/static/library.css?v=10">
 <link rel="stylesheet" href="/static/candidates.css?v=8">
 <link rel="stylesheet" href="/static/sheet.css?v=9">
-<script type="module" src="/static/app.js?v=9"></script>
+<script type="module" src="/static/app.js?v=10"></script>
 </head>
 <body>
 <header>
   <div class="brand"><img src="/static/mark.svg" alt=""><img class="wordmark" src="/static/forma.svg" alt="Forma"></div>
-  <div class="subtitle">造物工坊</div>
+  <div class="subtitle"{% if separate_library %} id="separateLibrary" title="当前为独立记录库，新任务和备注保存在此库"{% endif %}>{{ '独立记录库' if separate_library else '造物工坊' }}</div>
   <div class="spacer" aria-hidden="true"><i></i></div>
   <button id="health" class="plain" title="检查本地环境" aria-label="本地运行环境"><i></i><span>本地环境</span></button>
   <span class="divider" aria-hidden="true"></span>

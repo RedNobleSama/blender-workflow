@@ -4,7 +4,7 @@ import sys
 from argparse import ArgumentParser
 from pathlib import Path
 
-from pipeline import colab, finish, geometry, printing, workflow
+from pipeline import archives, colab, finish, geometry, printing, workflow
 from pipeline.workflow import Job, Options, installed
 
 
@@ -84,7 +84,39 @@ def main():
     run.add_argument("--steps", type=int, help="采样步数，本地默认 6，Colab 默认 25")
     run.add_argument("--negative", default="")
     run.add_argument("--no-style", action="store_true", help="关闭自动添加的单物体白底提示词")
+    save = commands.add_parser("backup", help="打包已保存的本地记录，包含输入和备注")
+    save.add_argument("archive", type=Path, help="新备份文件，例如 records.forma.zip")
+    save.add_argument("--from-job", metavar="ID", help="仅备份与这一条同源的全部记录")
+    verify = commands.add_parser("verify-backup", help="只读检查本地备份的文件、摘要和来源")
+    verify.add_argument("archive", type=Path)
+    restore = commands.add_parser("restore", help="将自己的可信备份恢复到新目录")
+    restore.add_argument("archive", type=Path)
+    restore.add_argument("--to", type=Path, required=True, help="新的记录库目录，不合并原库")
+    for command in (serve, save, run, inspect, refine):
+        command.add_argument("--library", type=Path, help="使用指定的本地记录库，默认 runs/")
     args = parser.parse_args()
+    selected = getattr(args, "library", None)
+    if selected and (not selected.is_dir() or selected.is_symlink()):
+        parser.error("请指定已有的本地记录库目录。")
+    runs = selected.resolve() if selected else workflow.RUNS
+    if args.command in ("backup", "verify-backup", "restore"):
+        try:
+            if args.command == "backup":
+                result = archives.backup(runs, args.archive, key=args.from_job)
+                print(f"已保存私用备份 {args.archive}，含提示词、输入和备注，请妥善保管。")
+            elif args.command == "verify-backup":
+                result = archives.verify(args.archive)
+                print("记录关系和 SHA-256 摘要校验通过。")
+            else:
+                result = archives.restore(args.archive, args.to)
+                print(f"已恢复到独立记录库 {args.to}，原记录保持不变。")
+            print(
+                f"{result['jobs']} 条记录 · {result['files']} 个文件 · {result['bytes'] / 1024**2:.2f} MiB"
+            )
+        except (ValueError, OSError) as exc:
+            print(f"记录库操作失败，{exc}", file=sys.stderr)
+            return 1
+        return 0
     if args.command == "doctor":
         status = installed()
         for key, ok in status.items():
@@ -106,7 +138,7 @@ def main():
         if not workflow.ID_RE.fullmatch(args.job_id):
             parser.error("请指定有效的任务编号。")
         try:
-            folder = workflow.RUNS / args.job_id
+            folder = runs / args.job_id
             prior = workflow.read_job(folder)
             source = finish.validate_source(prior, folder)
             result = geometry.analyze(geometry.read_glb(source))
@@ -155,6 +187,7 @@ def main():
                     "texture": args.texture,
                     "wall": args.wall,
                 },
+                root=runs,
             )
             print(job.folder, flush=True)
             job.execute()
@@ -202,7 +235,7 @@ def main():
             parser.error(f"未找到输入文件 {path}")
         try:
             if args.from_job:
-                prev = workflow.read_job(workflow.RUNS / args.from_job)
+                prev = workflow.read_job(runs / args.from_job)
                 if prev.get("id") != args.from_job:
                     raise ValueError("原任务记录无效。")
                 job = Job.resume(
@@ -213,9 +246,10 @@ def main():
                     reconstruction=args.reconstruction,
                     review=args.review,
                     candidate=args.candidate,
+                    root=runs,
                 )
             else:
-                job = Job(o, path, path.name if path else "")
+                job = Job(o, path, path.name if path else "", root=runs)
             print(job.folder, flush=True)
             job.execute()
             for item in job.data.get("candidates", []):
@@ -235,7 +269,7 @@ def main():
     if not 1 <= port <= 65535:
         parser.error("端口必须在 1 到 65535 之间。")
     try:
-        serve_local(port)
+        serve_local(port, runs=runs)
     except OSError as exc:
         if exc.errno != errno.EADDRINUSE:
             raise

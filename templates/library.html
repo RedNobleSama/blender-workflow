@@ -42,6 +42,19 @@
     <a id="packFromHistory" class="border" download>{{ icon('file-archive') }}下载设计包</a>
     <small>包含本版工程、模型、预览及已有的贴图、打印文件和检查报告。</small>
   </div>
+  <details id="privateBackup">
+    <summary>{{ icon('hard-drive') }}同源备份 <span>私用 · 含输入和备注</span>{{ icon('chevron-down') }}</summary>
+    <p>下载同一来源的全部记录，包括已保存的提示词、原图、蒙版、模型和备注。分享作品请使用设计包。</p>
+    <div class="backupActions">
+      <span id="backupCount"></span>
+      <button type="button" class="border" id="backupFamily">{{ icon('download') }}下载备份</button>
+    </div>
+    <progress id="backupProgress" aria-label="备份下载进度" hidden></progress>
+    <p role="status" id="backupStatus" hidden></p>
+    <small>恢复到新目录可使用项目命令</small>
+    <code>./studio restore 备份文件 --to 新目录</code>
+    <code>./studio serve --library 新目录 --port 8766</code>
+  </details>
 </dialog>
 <dialog id="duo" aria-labelledby="duoTitle">
   <div class="heading">
