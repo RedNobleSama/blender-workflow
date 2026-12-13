@@ -1,8 +1,8 @@
-# Forma · 造物工坊 v0.5.0
+# Forma · 造物工坊 v0.6.0
 
 把中文或英文描述、单张图片或带顶点色的网格变为可编辑的 Blender 工程。可以全程本机运行，也可以把 Stable Diffusion 生图、TripoSR 重建交给 Colab。Blender 整理、渲染和导出在本机完成。
 
-[当前进度、优先级与拓竹需求池](ROADMAP.md) · [多张选图](#多张选图) · [整理与对比版本](#整理与对比版本) · [修整模型与准备打印](#修整模型与准备打印) · [安装和开发](#重新安装与开发)
+[当前进度、优先级与拓竹需求池](ROADMAP.md) · [多张选图](#多张选图) · [六面图](#六面图) · [整理与对比版本](#整理与对比版本) · [修整模型与准备打印](#修整模型与准备打印) · [安装和开发](#重新安装与开发)
 
 | 可用条件 | 推荐入口 | 如何拿到模型 |
 | --- | --- | --- |
@@ -75,10 +75,20 @@ cd ~/Projects/blender-workflow
 | `W` | 在实体材质和青色线框之间切换 |
 | `G` | 显示或隐藏发光地台、网格和投影 |
 | `0` | 恢复初始视角与缩放 |
+| `V` | 打开当前成品模型的六面图 |
 | `F` | 进入或退出全屏 |
 | `?` | 打开操作指南 |
 
 这些切换只影响网页预览和视图截图。导出的 Blender 工程、GLB 和 Cycles 渲染图使用原有场景、几何与材质。
+
+### 六面图
+
+在「3D 模型」视图点右上角的六格图标或按 `V`。浏览器直接使用当前版本的 GLB，在本机按同一比例生成六张正交投影，不会再次生图、重建或写入任务目录。视图只在支持 WebGL 2 的浏览器中提供。若正在对比版本，先退出对比。
+
+- **查看轮廓**　可在原色与白模之间切换。白模隐藏贴图和顶点色，便于辨认背面、底部、细腿和孔洞的实际形状。每个视图都来自同一个网格，无法补回单图重建缺失的细节。
+- **确定方向**　以 Blender 坐标系为准，正面从 −Y 看向模型，右侧从 +X，背面从 +Y，左侧从 −X，俯视从 +Z，仰视从 −Z。方向由模型坐标确定，物体本身可能朝向其他方向。
+- **核对尺寸**　经过「修整与打印」的版本会核对 GLB 和报告中的外形范围，匹配时显示整体宽 X、深 Y、高 Z 及对应的毫米标注。未设定实际尺寸或记录与网格不符时不加毫米标注。屏幕和图纸比例不能用于直接量取实物尺寸。
+- **保存图片**　点单张放大，左右方向键切换，`Esc` 返回全部视图。单图导出透明背景 1024 × 1024 PNG，整张图纸为 2880 × 2160 PNG，包含任务编号、视图方向和已核对的尺寸，不写入提示词和版本备注。这些图片用于外形检查，准备打印仍需导入模型并切片。
 
 ## 整理与对比版本
 
@@ -298,6 +308,7 @@ bash scripts/setup.sh
 - 在已装对应可选运行环境时，`FORMA_TEST_BAMBU=1 FORMA_TEST_TRIPOSR=1 .venv/bin/python -m pytest -q` 增加 Bambu Studio 文件解析和本机三维推理检查。常规测试可在干净副本通过 `uv sync --frozen --python 3.12` 后执行，不要求下载模型权重。
 - `POST /api/jobs/<id>/finish` 的 `texture` 仅支持 0（默认）、1024、2048。`pipeline/blender_texture.py` 展开 UV、烘焙并打包。`pipeline/texture.py` 验证颜色、位置与内嵌资源。
 - `POST /api/jobs/<id>/audit` 接收与修整相同的部件指纹及选择，另加 `wall` 表示疑似薄处阈值（mm）。`pipeline/blender_audit.py` 通过网格空间索引查询，`static/audit.js` 和 `frontend/defects.js` 在原几何上定位。
+- `frontend/projections.js` 使用正交相机独立绘制六个视图，`static/sheet.js` 负责放大、尺寸标注和 PNG 导出。浏览器测试用非对称四面体的投影范围和重心检查视图方向及缩放。
 - `static/finish.js` 处理修整参数与预览。`static/flow.js` 负责步骤图和详情，`static/mask.js` 负责浏览器端的蒙版编辑。单独更改 `static/` 下的手写模块无须重新打包预览器。
 - `pipeline/library.py` 独立写入版本备注并打包已发布文件。前端使用 `GET /api/jobs?scope=history` 获取摘要，`POST /api/jobs/<id>/annotation` 原子保存 `name`、`note`、`favorite` 和 `revision`。修订号不匹配时返回 409。通过 `GET /files/<id>/design.zip` 下载设计包。对应界面位于 `static/library.js` 和 `static/compare.js`。
 - `pipeline/server.py` 提供本机网页和任务接口。前端已包含编译后的预览器。仅修改预览器或图标时需要进入 `frontend/` 运行 `npm ci && npm run build`。
@@ -305,7 +316,7 @@ bash scripts/setup.sh
 
 ### 可选浏览器回归
 
-使用 Node.js 20 及以上版本和本机 Chrome 或 Chromium。浏览器用临时任务、四张测试参考图、两个实际尺寸不同的四面体和一个随机回环端口验证选图、抠图与版本操作。测试不读取工作台的历史记录，也不依赖权重或 Blender。浏览器路径不在 PATH 时可显式设置 `FORMA_CHROME`。
+使用 Node.js 20 及以上版本和本机 Chrome 或 Chromium。浏览器用临时任务、四张测试参考图、两个实际尺寸不同的四面体和一个随机回环端口验证选图、抠图、六面投影、PNG 导出与版本操作。测试不读取工作台的历史记录，也不依赖权重或 Blender。浏览器路径不在 PATH 时可显式设置 `FORMA_CHROME`。
 
 ```bash
 (cd frontend && npm ci && npm run build)

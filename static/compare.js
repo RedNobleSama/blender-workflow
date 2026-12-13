@@ -1,4 +1,4 @@
-import { createViewer } from './viewer.min.js?v=7';
+import { createViewer } from './viewer.min.js?v=9';
 
 const $ = (q) => document.querySelector(q);
 const both = (q) => Array.from(document.querySelectorAll(q));

@@ -1,4 +1,4 @@
-import { createComparison } from './compare.js?v=7';
+import { createComparison } from './compare.js?v=9';
 
 const $ = (q) => document.querySelector(q);
 const byId = (id) => '/api/jobs/' + id;

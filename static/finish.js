@@ -1,5 +1,5 @@
 import { createAudit } from './audit.js?v=6';
-import { createViewer } from './viewer.min.js?v=7';
+import { createViewer } from './viewer.min.js?v=9';
 
 const $ = (q) => document.querySelector(q);
 const all = (q) => Array.from(document.querySelectorAll(q));

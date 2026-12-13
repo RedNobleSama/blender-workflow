@@ -1,8 +1,9 @@
-import { createViewer } from './viewer.min.js?v=7';
+import { createViewer } from './viewer.min.js?v=9';
+import { createSheet } from './sheet.js?v=9';
 import { createFlow } from './flow.js?v=8';
 import { createCandidates } from './candidates.js?v=8';
-import { createFinish } from './finish.js?v=7';
-import { createLibrary, versionTitle } from './library.js?v=8';
+import { createFinish } from './finish.js?v=9';
+import { createLibrary, versionTitle } from './library.js?v=9';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
 const token = $('meta[name="studio-token"]').content;
@@ -517,6 +518,7 @@ new MutationObserver(syncZoom).observe($('#canvas'), {
 });
 function showViewerTools(ready) {
   for (const item of $$('#zoom, #capture, #tools, .axis')) item.hidden = !ready;
+  $('#sheetView').hidden = !ready || splitting || activeFile !== 'model.glb';
   const raw = activeFile === 'raw.ply';
   const original = activeFile === 'original.glb';
   const canSwitch = activeFile === 'model.glb' && current?.files.includes('textured.glb');
@@ -556,6 +558,7 @@ function setCurtain(on) {
   $('#compareVersion').setAttribute('aria-pressed', String(on));
   $('#compareVersion').classList.toggle('active', on);
   $('#workspace').classList.toggle('comparing', on);
+  $('#sheetView').hidden = on || activeFile !== 'model.glb' || $('#tools').hidden;
   $('#tabs [data-file="model.glb"]').classList.toggle('active', !on && activeFile === 'model.glb');
   $('#tabs [data-file="model.glb"]').setAttribute(
     'aria-pressed',
@@ -674,6 +677,19 @@ for (const name of ['spin', 'wire', 'grid']) {
 }
 $('#zoomIn').onclick = () => viewer?.zoom(1.2);
 $('#zoomOut').onclick = () => viewer?.zoom(1 / 1.2);
+const sheet = createSheet({ toast });
+$('#sheetView').onclick = () => {
+  if (
+    !viewer ||
+    !current ||
+    activeFile !== 'model.glb' ||
+    splitting ||
+    loaded !== previewURL(current, activeFile)
+  )
+    return;
+  stopSpin();
+  sheet.open(viewer, current);
+};
 $('#capture').onclick = () => {
   if (!viewer || !current || previewURL(current, activeFile) !== loaded) return;
   try {
@@ -737,6 +753,7 @@ document.addEventListener('keydown', (e) => {
     e.altKey ||
     e.repeat ||
     e.isComposing ||
+    $('dialog[open]') ||
     e.target.closest('input,textarea,select,[contenteditable],dialog')
   )
     return;
@@ -744,6 +761,7 @@ document.addEventListener('keydown', (e) => {
   if (key === '?' && !document.fullscreenElement) return $('#keys').click();
   if (innerWidth <= 800 && $('#workspace').getBoundingClientRect().bottom < 0) return;
   if (key === 'f') return $('#full').click();
+  if (key === 'v' && !$('#sheetView').hidden) return $('#sheetView').click();
   const action = { r: 'spin', w: 'wire', g: 'grid', 0: 'focus' }[key];
   if (action && !$('#tools').hidden) $('#' + action).click();
 });

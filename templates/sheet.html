@@ -1,0 +1,36 @@
+<dialog id="sides" aria-labelledby="sidesTitle">
+  <div class="heading">
+    <h2 id="sidesTitle">{{ icon('grid-3x2') }}六面图</h2>
+    <span id="sideTitle"></span>
+    <button class="plain close" aria-label="关闭六面图">{{ icon('x') }}</button>
+  </div>
+  <div id="sideControls">
+    <div class="choiceRow" role="group" aria-label="渲染材质">
+      <button id="sideColor" aria-pressed="true">{{ icon("palette") }}原色</button>
+      <button id="sideClay" aria-pressed="false" title="用单色表面查看形状">{{ icon("box") }}白模</button>
+    </div>
+    <span id="sideSize"></span>
+    <span id="sheetBusy" role="status"></span>
+  </div>
+  <div id="sideViews" aria-label="六个正交视图" role="group"></div>
+  <div id="sideFocus" hidden>
+    <button class="square" id="sidePrev" aria-label="上一视图">{{ icon("arrow-left") }}</button>
+    <div id="sideZoom"></div>
+    <button class="square" id="sideNext" aria-label="下一视图">{{ icon("arrow-right") }}</button>
+    <div id="sideCaption" aria-live="polite"></div>
+  </div>
+  <p id="sheetError" class="error" role="alert" hidden></p>
+  <div id="sheetFoot">
+    <div id="sheetNote">按模型坐标轴取景，同一比例。点击任意视图放大。</div>
+    <button class="plain" id="sideBack" hidden>{{ icon('grid-2x2') }}全部视图</button>
+    <button class="border" id="saveFace" hidden>{{ icon('image') }}透明 PNG</button>
+    <button class="dark" id="saveSheet">{{ icon('download') }}导出六面图</button>
+  </div>
+</dialog>
+<template id="sideCard">
+  <button class="sideTile">
+    <span class="sideHeading"><i></i><b></b><small></small></span>
+    <span class="sideFrame"></span>
+    <span class="sideMeasurements"></span>
+  </button>
+</template>

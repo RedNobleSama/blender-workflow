@@ -1,6 +1,7 @@
 // Perspective instrument markings in a single plane. Shader colours are display RGB,
 // composed premultiplied so the same canvas exports correctly over transparent PNG.
 import * as THREE from 'three';
+import { projections } from './projections.js';
 import { highlightFaces } from './defects.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { PLYLoader } from 'three/examples/jsm/loaders/PLYLoader.js';
@@ -802,6 +803,7 @@ export function createViewer(host) {
     zoom,
     grid,
     capture,
+    projections: (mm, plain) => projections(renderer, asset, meshes, mm, plain),
     parts,
     partAt,
     compare,

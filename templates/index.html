@@ -12,7 +12,8 @@
 <link rel="stylesheet" href="/static/finish.css?v=7">
 <link rel="stylesheet" href="/static/library.css?v=7">
 <link rel="stylesheet" href="/static/candidates.css?v=8">
-<script type="module" src="/static/app.js?v=8"></script>
+<link rel="stylesheet" href="/static/sheet.css?v=9">
+<script type="module" src="/static/app.js?v=9"></script>
 </head>
 <body>
 <header>
@@ -155,6 +156,7 @@
           <button id="viewOne" aria-pressed="false">{{ icon('maximize') }}单张查看</button>
         </div>
         <div class="stageActions">
+          <button class="border" id="sheetView" title="六面图 · 正交投影  V" aria-label="查看六面图" aria-haspopup="dialog" hidden>{{ icon("grid-3x2") }}<span>六面图</span></button>
           <button class="square" id="capture" aria-label="保存三维视图" title="保存三维视图为 PNG" hidden>{{ icon("camera") }}</button>
           <button class="square" id="saveImage" title="下载当前图片" aria-label="下载当前图片" hidden>{{ icon("download") }}</button>
           <button class="square" id="full" aria-label="全屏" title="切换全屏  F">{{ icon("maximize-2") }}</button>
@@ -226,6 +228,7 @@
 </main>
 {% include "finish.html" %}
 {% include "candidates.html" %}
+{% include "sheet.html" %}
 <dialog id="flowDialog" aria-labelledby="flowTitle">
   <div class="heading">
     <h2 id="flowTitle">工作流详情</h2>
@@ -301,7 +304,7 @@
   <div class="heading"><h2 id="keyTitle">视图操作</h2><button class="plain close" aria-label="关闭">{{ icon("x") }}</button></div>
   <p>拖动模型旋转视角，滚动鼠标滚轮或双指缩放。地台、线框和视角只影响预览。</p>
   <dl>
-    {% for label, key in [('自动旋转','R'), ('切换线框','W'), ('显示或隐藏地台','G'), ('恢复初始视角','0'), ('切换全屏','F'), ('操作指南','?')] %}
+    {% for label, key in [('自动旋转','R'), ('切换线框','W'), ('显示或隐藏地台','G'), ('恢复初始视角','0'), ('查看模型六面图','V'), ('切换全屏','F'), ('操作指南','?')] %}
     <div><dt>{{ label }}</dt><dd><kbd>{{ key }}</kbd></dd></div>
     {% endfor %}
   </dl>

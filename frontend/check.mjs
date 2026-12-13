@@ -1,5 +1,6 @@
 // Called by tests/test_browser.py with a loopback server, three models and a set of reference images.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 
 const [executablePath, origin, original, small, large, batch] = process.argv.slice(2);
@@ -46,6 +47,80 @@ try {
   await page.goto(origin + '/#' + large);
   await visible('#tools');
   assert.equal(await get('#prompt').inputValue(), 'fixture');
+  await page.keyboard.press('v');
+  await visible('#saveSheet:enabled');
+  assert.match(await get('#sideSize').innerText(), /40\.00 × 60\.00 × 80\.00 mm/);
+  // Absolute extents and centroid signs catch independent camera fits, mirror
+  // errors and vertical flips. Each tetrahedron projection is a right triangle.
+  const rendered = await get('#sideViews canvas').evaluateAll((canvases) =>
+    canvases.map((canvas) => {
+      const n = canvas.width,
+        data = canvas.getContext('2d').getImageData(0, 0, n, n).data;
+      let minX = n,
+        minY = n,
+        maxX = 0,
+        maxY = 0,
+        sx = 0,
+        sy = 0,
+        count = 0;
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] < 128) continue;
+        const x = (i >> 2) % n,
+          y = Math.floor((i >> 2) / n);
+        minX = Math.min(x, minX);
+        minY = Math.min(y, minY);
+        maxX = Math.max(x, maxX);
+        maxY = Math.max(y, maxY);
+        sx += x;
+        sy += y;
+        count++;
+      }
+      return {
+        n,
+        width: maxX - minX + 1,
+        height: maxY - minY + 1,
+        direction: [Math.sign(sx / count - n / 2), Math.sign(sy / count - n / 2)],
+        first: data[3],
+      };
+    }),
+  );
+  const expected = [
+    [40, 80, -1, 1],
+    [60, 80, -1, 1],
+    [40, 80, 1, 1],
+    [60, 80, 1, 1],
+    [40, 60, -1, 1],
+    [40, 60, -1, -1],
+  ];
+  assert.equal(rendered.length, 6);
+  rendered.forEach(({ n, width, height, direction, first }, i) => {
+    const [w, h, x, y] = expected[i];
+    assert.equal(n, 1024);
+    assert.equal(first, 0);
+    const unit = n / (80 * 1.14);
+    assert(Math.abs(width - unit * w) < 3 && Math.abs(height - unit * h) < 3, JSON.stringify(rendered));
+    assert.deepEqual(direction, [x, y]);
+  });
+  async function pngSize(q, suffix, width, height) {
+    const [download] = await Promise.all([page.waitForEvent('download'), click(q)]);
+    assert(download.suggestedFilename().endsWith(suffix));
+    const file = await readFile(await download.path());
+    assert.equal(file.subarray(1, 4).toString(), 'PNG');
+    assert.equal(file.readUInt32BE(16), width);
+    assert.equal(file.readUInt32BE(20), height);
+  }
+  await pngSize('#saveSheet', '-color-views.png', 2880, 2160);
+  await click('.sideTile[data-face="back"]');
+  await pngSize('#saveFace', '-color-back.png', 1024, 1024);
+  await page.keyboard.press('ArrowLeft');
+  assert.match(await get('#sideCaption').innerText(), /右侧/);
+  await click('#sideClay');
+  await visible('#saveFace:enabled');
+  assert.match(await get('#sideCaption').innerText(), /右侧/);
+  await page.keyboard.press('Escape');
+  await visible('#sideViews');
+  await page.keyboard.press('Escape');
+  await get('#sides').waitFor({ state: 'hidden' });
   await click('#history');
   await visible('#drawer');
   const row = '.libraryRow[data-job="' + large + '"]';
