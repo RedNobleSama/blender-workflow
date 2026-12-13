@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import audit, colab, finish, printing, progress, worker
+from . import audit, colab, finish, printing, progress, texture, worker
 from .checkpoints import restore
 from .mesh_input import import_mesh
 from .prepare import EXCLUDE, ROOT, SEGMENTER, STYLE, TRANSLATOR, cutout, english, save_input
@@ -36,7 +36,15 @@ STAGES = {
     "reconstruct": "TripoSR 三维重建",
     "blender": "Blender 建模与渲染",
 }
-FINISH_MEDIA = ("original.glb", "recipe.json", "mesh-report.json", "model.3mf", "model.stl")
+FINISH_MEDIA = (
+    "original.glb",
+    "recipe.json",
+    "mesh-report.json",
+    "model.3mf",
+    "model.stl",
+    "textured.glb",
+    "basecolor.png",
+)
 MEDIA = ("source.png", "cutout.png", "raw.ply", "model.blend", "model.glb", "preview.png")
 
 
@@ -562,5 +570,17 @@ class Job:
                 report = finish.inspect_result(
                     self.folder, self.data["finish"], self.data["input_report"]
                 )
+                if self.data["finish"].get("texture"):
+                    report["bake"] = {
+                        **stats["bake"],
+                        **texture.verify(self.folder, self.data["finish"]["texture"]),
+                    }
+                elif self.data["input_report"]["texture"]:
+                    # A silhouette already has UVs and an embedded PNG. Keep it verbatim.
+                    from .geometry import read_glb
+
+                    (self.folder / "basecolor.png").write_bytes(
+                        read_glb(self.folder / "model.glb").image
+                    )
                 self.publish_report(report)
             self.persist(stats=stats)

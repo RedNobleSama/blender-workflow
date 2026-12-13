@@ -26,7 +26,7 @@ def _positive(v, max_value=2000):
 
 
 def recipe(values: dict, report: dict) -> dict:
-    allowed = {"digest", "keep", "pose", "axis", "mm", "ratio", "package", "bed", "wall"}
+    allowed = {"digest", "keep", "pose", "axis", "mm", "ratio", "package", "bed", "wall", "texture"}
     if type(values) is not dict or set(values) - allowed:
         raise ValueError("只接受修整面板中的参数。")
     if (
@@ -66,6 +66,11 @@ def recipe(values: dict, report: dict) -> dict:
     ):
         raise ValueError("请提供完整的 X、Y、Z 可用空间（毫米）。")
     selected = [report["parts"][k] for k in sorted(keep)]
+    texture = values.get("texture", 0)
+    if type(texture) is not int or texture not in (0, 1024, 2048):
+        raise ValueError("贴图分辨率仅支持关闭、1K 或 2K。")
+    if texture and (not report["colors"] or report["texture"]):
+        raise ValueError("基础色烘焙仅用于带顶点色的模型，已有贴图会保留原图。")
     wall = values.get("wall")
     if wall is not None:
         if type(wall) not in (float, int) or not 0.01 <= wall <= 2000:
@@ -88,6 +93,8 @@ def recipe(values: dict, report: dict) -> dict:
         "package": package,
         "bed": bed,
     }
+    if texture:
+        result["texture"] = texture
     if wall is not None:
         result["wall"] = float(wall)
     scale_to_mm((hi - lo)[list(POSES[pose][0])], result)

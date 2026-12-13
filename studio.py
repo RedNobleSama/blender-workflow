@@ -31,6 +31,13 @@ def main():
     )
     refine.add_argument("--keep", nargs="+", type=int, help="保留的部件序号，从 1 开始，默认全部")
     refine.add_argument("--wall", type=float, help="生成后复核自交及薄处，单位毫米")
+    refine.add_argument(
+        "--texture",
+        type=int,
+        choices=[1024, 2048],
+        default=0,
+        help="将顶点色烘焙为 1K 或 2K 基础色贴图",
+    )
     refine.add_argument("--print-files", action="store_true", help="同时生成几何 3MF 和 STL")
     refine.add_argument(
         "--bed", nargs=3, metavar=("X", "Y", "Z"), type=float, help="可用空间参考，单位毫米"
@@ -135,6 +142,7 @@ def main():
                     "ratio": args.ratio,
                     "package": args.print_files,
                     "bed": args.bed,
+                    "texture": args.texture,
                     "wall": args.wall,
                 },
             )

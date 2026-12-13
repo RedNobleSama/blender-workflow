@@ -86,6 +86,14 @@
             <button type="button" data-value="100">原始面数</button><button type="button" data-value="50">50%</button><button type="button" data-value="25">25%</button>
           </div>
           <div class="quiet" id="ratioNote">只对选中部件中面数最多的一个减面。预览保留原始细节。</div>
+          <div id="textureLine">
+            <label for="textureSize">{{ icon('palette') }}基础色</label>
+            <select id="textureSize">
+              <option value="0">保留顶点色</option><option value="1024">烘焙 1K 贴图</option><option value="2048">烘焙 2K 贴图</option>
+            </select>
+            <span id="existingTexture" hidden>保留原 UV 与贴图</span>
+          </div>
+          <div class="quiet" id="textureNote" hidden>另存基础色 PNG 和带贴图的 GLB，工程内保留顶点色。打印文件只含几何。</div>
         </section>
         <section>
           <label class="checkLine"><input type="checkbox" id="package" checked>{{ icon('printer') }}导出打印文件<span>3MF + STL</span></label>

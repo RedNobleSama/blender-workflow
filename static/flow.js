@@ -253,7 +253,9 @@ export function createFlow({
     }
   }
   function isActive(s) {
-    return output[s] === active || (s === 'blender' && active === 'preview.png');
+    return (
+      output[s] === active || (s === 'blender' && ['preview.png', 'basecolor.png'].includes(active))
+    );
   }
   function highlight(name) {
     active = name;
@@ -351,7 +353,7 @@ export function createFlow({
   }
   function chooseStage(j) {
     if (j.status === 'review') return 'cutout';
-    if (j.finish) return j.stage || j.stages[0];
+    if (j.finish && j.status !== 'done') return j.stage || j.stages[0];
     if (['failed', 'cancelled'].includes(j.status)) {
       if (has(j, 'raw.ply')) return j.options.mode === 'mesh' ? 'mesh' : 'reconstruct';
       if (has(j, 'cutout.png')) return 'cutout';
@@ -611,6 +613,8 @@ export function createFlow({
         ...common,
         ['方向', { upright: '直立', back: '背放', side: '侧放', invert: '倒置' }[settings.pose]],
         ['整体面数保留', r ? r.ratio + '%' : null],
+        ['基础色贴图', r?.bake ? r.bake.resolution + ' × ' + r.bake.resolution : null],
+        ['UV 岛', r?.bake ? fmt(r.bake.islands) : null],
       ];
     }
     if (s === 'generate')
@@ -668,6 +672,10 @@ export function createFlow({
       description = '在 Blender 中沿抠图轮廓挤出厚度，生成带正面贴图的模型。';
     if (s === 'blender' && j.finish)
       description = '在 Blender 中保留选定部件、调整方向和尺寸，导出新版本并复核网格。';
+    if (s === 'blender' && j.result?.bake)
+      description =
+        '工程已内嵌基础色贴图并保留顶点色。贴图版 GLB 在 UV 接缝处拆点，打印文件使用原网格。' +
+        (j.result.bake.large_color_errors ? ' 部分区域色差较大，请在三维视图切换贴图复核。' : '');
     if (playing(j, s)) description = [statusText(j), counter(j.activity)].filter(Boolean).join(' · ');
     if ((j.status === 'failed' || j.status === 'cancelled') && j.stage === s)
       description = statusText(j);
@@ -694,7 +702,14 @@ export function createFlow({
         : s === 'inspect'
           ? ['original.glb', 'recipe.json']
           : s === 'blender'
-            ? ['model.blend', 'model.glb', 'preview.png', 'mesh-report.json']
+            ? [
+                'model.blend',
+                'model.glb',
+                'textured.glb',
+                'basecolor.png',
+                'preview.png',
+                'mesh-report.json',
+              ]
             : s === 'cutout'
               ? ['cutout.png', 'mask.png']
               : [output[s]];

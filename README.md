@@ -1,4 +1,4 @@
-# Forma · 造物工坊 v0.3.1
+# Forma · 造物工坊 v0.3.2
 
 把中文或英文描述、单张图片或带顶点色的网格变为可编辑的 Blender 工程。可以全程本机运行，也可以把 Stable Diffusion 生图、TripoSR 重建交给 Colab。Blender 整理、渲染和导出在本机完成。
 
@@ -26,7 +26,7 @@ cd ~/Projects/blender-workflow
 1. 在「本地 CPU」或「Colab GPU」中写一个物体的外形、颜色和材质。也可以切换到「参考图片」，放入一张 PNG、JPG 或 WebP。
 2. 第一次建议先点「仅生成参考图」或「仅用 Colab 生图」。检查主体有没有被切掉、多出部件或与背景粘连。满意后点「用此图建模」，也可以直接点「生成模型」跑完整流程。
 3. 选择「三维重建」和 128³ 试稿。满意后，可以在「流程详情」中直接复用抠图，以 192³ 重建。通过鼠标拖动旋转，滚轮缩放，底部按钮可以自动旋转、看线框、重置视角。
-4. 点击「Blender」进入编辑，或从「导出」下载工程、GLB 和中间结果。生成记录保留在项目的 `runs/` 目录。首页加载最近 60 条，「生成记录」可搜索全部任务，按同一来源、已有模型、修整版本或打印文件筛选。再次提交会新建目录。
+4. 点击「Blender」进入编辑，或从「导出」下载工程、GLB 和中间结果。生成记录保留在项目的 `runs/` 目录。首页加载最近 60 条，「生成记录」可搜索全部任务，按同一来源、已有模型、修整版本、基础色贴图或打印文件筛选。打开修整版时左侧会尝试还原上一条生成记录的输入。再次提交会新建目录。
 
 ## 可视化工作流
 
@@ -53,7 +53,7 @@ cd ~/Projects/blender-workflow
 3. 点「保存并检查」生成独立版本。确认后点「继续建模」，选择三维重建或快速轮廓。重建默认使用本机，只有明确选择 Colab 并提交才会上传抠图。旧任务没有原图坐标的蒙版，先点「流程详情 → 提取主体 → 重新抠图并检查」即可编辑。
 4. 失败或取消时，点「从此继续」检查现有产物。重建失败可复用抠图并降低分辨率。已有完整网格时选「仅重做 Blender」，快速轮廓则复用抠图。如果尚未生成任何文件，可调整创建参数后重新提交。
 
-新导出模型的「流程详情 → Blender 导出」会列出连通部件、边界边、非流形边、方向异常边、退化面、UV 和顶点色。多个独立部件可能是有意保留的配件。检查仅报告结果，未做打印壁厚、尺寸校准和自交验证。旧任务可通过仅重新导出生成报告。
+新导出模型的「流程详情 → Blender 导出」会列出连通部件、边界边、非流形边、方向异常边、退化面、UV 和顶点色。多个独立部件可能是有意保留的配件。这里显示基础拓扑检查。若要指定实物尺寸、定位疑似薄处或相交面，可点「修整与打印」进行精细检查。
 
 ## 使用三维视窗
 
@@ -80,6 +80,15 @@ cd ~/Projects/blender-workflow
 4. **选择面数**。默认保留原始面数。50% 和 25% 仅作用于选中部件中面数最多的一件，不足 100 面时跳过。附件保留。预览使用输入网格，实际减面结果和尺寸以生成后的报告为准。展开「校验可用空间」可填实际可用宽深高，超限会提示。未指定机型时不推断热床或排除区。
 5. **生成新版本**。可选「导出打印文件」。选中部件未通过基础闭合和方向检查时，仅可生成建模版本。任务会复核导出结果的部件总数、闭合状态、材质信息、底面和目标尺寸，未通过时停止发布相应输出。原任务始终保留。点「对比」拖动分界线，可用同一相机对比两版及线框。「流程详情」可以回到上游或修改上一次修整的参数。
 6. **交给拓竹切片软件**。点击「Bambu Studio」，下载 3MF 或 STL，或再点「用 Bambu Studio 打开 3MF」。两种文件仅含毫米几何，STL 本身没有单位元数据。3MF 不含机型、颜色、耗材、AMS 映射或切片配置。需要贴图和顶点色时使用 GLB 或 Blender 工程。
+
+### 制作可编辑的基础色贴图
+
+对带顶点色的模型，在「修整与打印 → 基础色」选择「烘焙 1K 贴图」或「烘焙 2K 贴图」。默认保留顶点色，无需额外计算。烘焙在最终减面和尺寸调整之后执行，只提取表面颜色，不烘入场景光影。已有原图贴图的快速轮廓会保留原 UV 和贴图。
+
+- 打开 `model.blend` 可以直接在 Blender 中修改基础色。工程已打包图片，并保留原顶点色属性和节点。在外部改动独立 PNG 后，需在 Blender 中替换相应的图像并重新打包。
+- `textured.glb` 内嵌相同的 `basecolor.png`，适合在其他软件预览。网页点击底部「贴图」切换顶点色与贴图，视角、缩放和线框开关会保留。点击上方「基础色」查看平铺图像。
+- `model.glb` 保留连通网格和顶点色，作为下一次修整、检查和输出打印文件的依据。UV 接缝可能使贴图版的顶点数更多。导出时逐三角面核对坐标和面数，验证内嵌与独立 PNG 一致。3MF 和 STL 仍为纯几何。
+- `mesh-report.json` 的 `result.bake` 记录 UV 岛数、贴图分辨率和颜色抽样误差。对每个三角面的中心在**线性 RGB** 下计算三个通道的平均绝对误差，`large_color_errors` 统计误差超过 0.1 的面数。抽样无法覆盖整条接缝。近距离观察细节，如有明显接缝可试 2K 或切回顶点色。
 
 ### 定位疑似薄处、相交面与拓扑异常
 
@@ -206,6 +215,8 @@ JOB_ID=20260101-120000-abcdef
 ./studio inspect "$JOB_ID"
 ./studio inspect "$JOB_ID" --mm 80 --wall 1
 ./studio finish "$JOB_ID" --mm 80 --axis max --pose upright --ratio 100 --wall 1 --print-files
+# 带顶点色的模型，增加可编辑的 1K 基础色贴图
+./studio finish "$JOB_ID" --mm 80 --texture 1024 --wall 1 --print-files
 # 多部件示例，仅保留 1 和 3。按实际情况替换可用空间参数
 ./studio finish "$JOB_ID" --keep 1 3 --mm 90 --axis z --ratio 50 --bed 180 180 180 --print-files
 ```
@@ -220,10 +231,11 @@ JOB_ID=20260101-120000-abcdef
 | `cutout.png` | 抠图并居中后的透明 PNG。已有透明通道时优先沿用 |
 | `mask.png` | 新版抠图保存的原始尺寸灰度蒙版，编辑时与 `source.png` 对齐 |
 | `raw.ply` | TripoSR 重建或从文件导入的彩色网格 |
-| `model.blend` | 可编辑场景，快速模式的纹理已打包 |
+| `model.blend` | 可编辑场景，快速轮廓和基础色烘焙的贴图已打包 |
 | `model.glb` | 独立二进制 glTF 文件 |
+| `textured.glb`、`basecolor.png` | 可选的贴图版 GLB 和独立基础色图。已有贴图的快速轮廓修整后单独提供原 PNG |
 | `original.glb`、`recipe.json` | 修整前的输入副本、指纹和完整修整参数 |
-| `mesh-report.json` | 修整前后面数与部件数、毫米尺寸、闭合检查、离底部件数、悬垂比例和可用空间结果 |
+| `mesh-report.json` | 修整前后面数与部件数、毫米尺寸、闭合检查、离底部件数、悬垂比例、可用空间以及可选的精细检查和贴图报告 |
 | `model.3mf`、`model.stl` | 勾选打印文件且复核通过后生成的几何模型，不包含切片出的打印指令 |
 | `preview.png` | Blender Cycles 渲染的 768 × 768 预览 |
 | `job.json`、`stats.json`、`run.log` | 原提示词、实际英文提示词、耗时、面数和运行日志 |
@@ -255,8 +267,9 @@ bash scripts/setup.sh
 - `pipeline/progress.py` 计算真实阶段进度，`pipeline/worker.py` 读取子进程事件并响应取消。`pipeline/checkpoints.py` 校验所需文件并复制到独立版本。服务端提供 `GET /api/jobs/<id>`、`POST /api/jobs/<id>/cancel`、`POST /api/jobs/<id>/continue`。所有写操作仍需要页面的 `X-Studio` 令牌。
 - `pipeline/geometry.py` 读取本项目导出的单物体 GLB，`pipeline/finish.py` 校验部件与尺寸，`pipeline/blender_finish.py` 在 Blender 中完成修整，`pipeline/printing.py` 写入二进制 STL 和 3MF。网页先请求 `GET /api/jobs/<id>/inspect`，再向 `POST /api/jobs/<id>/finish` 发送 JSON。接口的 `keep` 使用从 0 开始的部件 ID，`digest` 必须与检查结果一致。成功后返回新的队列任务。仅 `POST /api/jobs/<id>/open-bambu` 触发桌面程序。
 - 在已装对应可选运行环境时，`FORMA_TEST_BAMBU=1 FORMA_TEST_TRIPOSR=1 .venv/bin/python -m pytest -q` 增加 Bambu Studio 文件解析和本机三维推理检查。常规测试可在干净副本通过 `uv sync --frozen --python 3.12` 后执行，不要求下载模型权重。
+- `POST /api/jobs/<id>/finish` 的 `texture` 仅支持 0（默认）、1024、2048。`pipeline/blender_texture.py` 展开 UV、烘焙并打包。`pipeline/texture.py` 验证颜色、位置与内嵌资源。
 - `POST /api/jobs/<id>/audit` 接收与修整相同的部件指纹及选择，另加 `wall` 表示疑似薄处阈值（mm）。`pipeline/blender_audit.py` 通过网格空间索引查询，`static/audit.js` 和 `frontend/defects.js` 在原几何上定位。
-- `static/finish.js` 处理修整参数与预览。`static/flow.js` 负责步骤图和详情，`static/mask.js` 负责浏览器端的蒙版编辑。更改这两个模块无须重新打包预览器。
+- `static/finish.js` 处理修整参数与预览。`static/flow.js` 负责步骤图和详情，`static/mask.js` 负责浏览器端的蒙版编辑。单独更改 `static/` 下的手写模块无须重新打包预览器。
 - `pipeline/server.py` 提供本机网页和任务接口。前端已包含编译后的预览器。仅修改预览器或图标时需要进入 `frontend/` 运行 `npm ci && npm run build`。
 - `.runtime/`、`.venv/`、`models/`、`runs/` 不加入 Git。源码包不含模型、Python 环境、Blender 安装包和历史任务。
 

@@ -1,6 +1,6 @@
-import { createViewer } from './viewer.min.js?v=5';
-import { createFlow } from './flow.js?v=5';
-import { createFinish } from './finish.js?v=5';
+import { createViewer } from './viewer.min.js?v=6';
+import { createFlow } from './flow.js?v=6';
+import { createFinish } from './finish.js?v=6';
 const $ = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
 const token = $('meta[name="studio-token"]').content;
@@ -21,6 +21,8 @@ const names = {
   'preview.png': 'Blender 渲染图',
   'model.blend': 'Blender 工程',
   'model.glb': 'GLB 模型',
+  'textured.glb': '贴图版模型',
+  'basecolor.png': '基础色贴图',
   'original.glb': '修整前模型',
   'mesh-report.json': '网格检查报告',
   'recipe.json': '修整参数',
@@ -58,6 +60,7 @@ let viewer,
   compare = false,
   splitting = false,
   hasBambu = false,
+  showTexture = true,
   busyBeforeReview = false,
   rawStats,
   loadVersion = 0,
@@ -68,6 +71,10 @@ let viewer,
 const busy = (job) => ['queued', 'running'].includes(job?.status);
 const fileURL = (job, name) => '/files/' + job.id + '/' + name;
 
+function previewURL(job, file) {
+  const useAtlas = showTexture && file === 'model.glb' && job.files.includes('textured.glb');
+  return fileURL(job, useAtlas ? 'textured.glb' : file);
+}
 function toast(message) {
   clearTimeout(toastTimer);
   $('#toast').textContent = message;
@@ -444,7 +451,8 @@ function makeLink(job, name) {
   const a = document.createElement('a');
   a.href = fileURL(job, name) + '?save=1';
   a.download = name;
-  a.textContent = names[name] + '   ·   .' + name.split('.').pop();
+  const title = name === 'model.glb' && job.files.includes('textured.glb') ? '顶点色模型' : names[name];
+  a.textContent = title + '   ·   .' + name.split('.').pop();
   return a;
 }
 function scrollToSection(selector) {
@@ -473,8 +481,20 @@ function showViewerTools(ready) {
   for (const item of $$('#zoom, #capture, #tools, .axis')) item.hidden = !ready;
   const raw = activeFile === 'raw.ply';
   const original = activeFile === 'original.glb';
-  const stats = raw || original ? rawStats : current?.stats;
-  $('#viewKind').textContent = raw ? '原始网格' : original ? '修整前' : '透视视图';
+  const canSwitch = activeFile === 'model.glb' && current?.files.includes('textured.glb');
+  $('#useTexture').hidden = !canSwitch;
+  setTool('useTexture', !!canSwitch && showTexture);
+  const stats = raw || original || (canSwitch && showTexture) ? rawStats : current?.stats;
+  $('#viewKind').textContent = raw
+    ? '原始网格'
+    : original
+      ? '修整前'
+      : canSwitch
+        ? showTexture
+          ? '贴图模型'
+          : '顶点色模型'
+        : '透视视图';
+  $('.telemetry').title = canSwitch && showTexture ? 'UV 接缝处的顶点会被拆分，三角面位置不变。' : '';
   $('#vertices').textContent = stats?.vertices?.toLocaleString('en-US') || '—';
   $('#triangles').textContent = stats?.triangles?.toLocaleString('en-US') || '—';
   $('.telemetry').hidden = !ready || !stats;
@@ -519,7 +539,7 @@ $('#compareVersion').onclick = async () => {
   button.disabled = true;
   try {
     if (activeFile !== 'model.glb') await display('model.glb');
-    if (job !== current || loaded !== fileURL(job, 'model.glb')) return;
+    if (job !== current || loaded !== previewURL(job, 'model.glb')) return;
     const ok = await viewer.compare(
       fileURL(job, 'original.glb'),
       job.finish.pose,
@@ -535,13 +555,18 @@ $('#compareVersion').onclick = async () => {
     button.disabled = noWebGL;
   }
 };
-async function display(name) {
+$('#useTexture').onclick = () => {
+  if (!current?.files.includes('textured.glb') || activeFile !== 'model.glb') return;
+  showTexture = !showTexture;
+  display('model.glb', true);
+};
+async function display(name, keepAngle = false) {
   const job = current;
   activeFile = name;
   stopSpin();
   if (splitting) setCurtain(false);
   const model = name === 'model.glb' || name === 'raw.ply' || name === 'original.glb';
-  const url = name ? fileURL(job, name) : '';
+  const url = name ? previewURL(job, name) : '';
   const version = ++loadVersion;
   flow.highlight(name);
   syncCompare();
@@ -566,13 +591,19 @@ async function display(name) {
     return;
   }
   if (loaded === url) return;
-  setTool('wire', false);
+  const restoreWire = keepAngle && $('#wire').classList.contains('active');
+  setTool('wire', restoreWire);
   try {
     viewer ??= createViewer($('#canvas'));
     loaded = '';
-    const stats = await viewer.load(url, name === 'original.glb' ? job.finish?.pose : undefined);
+    const stats = await viewer.load(
+      url,
+      name === 'original.glb' ? job.finish?.pose : undefined,
+      keepAngle,
+    );
     if (loadVersion === version && stats) {
-      if (onRaw || name === 'original.glb') rawStats = stats;
+      rawStats = stats;
+      if (restoreWire) viewer.wire(true);
       loaded = url;
       viewer.grid($('#grid').classList.contains('active'));
       showViewerTools(activeFile === name);
@@ -582,6 +613,11 @@ async function display(name) {
     console.warn(error);
     if (!viewer) noWebGL = true;
     if (loadVersion === version) {
+      if (url.endsWith('/textured.glb') && viewer) {
+        showTexture = false;
+        toast('无法载入贴图模型，已切换到顶点色版。');
+        return display('model.glb', true);
+      }
       if (noWebGL) for (const b of $$('#tabs [data-file$=".glb"],#compareVersion')) b.disabled = true;
       const fallback = ['preview.png', 'cutout.png', 'source.png'].find((f) => job.files.includes(f));
       pinned = true;
@@ -601,7 +637,7 @@ for (const name of ['spin', 'wire', 'grid']) {
 $('#zoomIn').onclick = () => viewer?.zoom(1.2);
 $('#zoomOut').onclick = () => viewer?.zoom(1 / 1.2);
 $('#capture').onclick = () => {
-  if (!viewer || !current || fileURL(current, activeFile) !== loaded) return;
+  if (!viewer || !current || previewURL(current, activeFile) !== loaded) return;
   try {
     const save = document.createElement('a');
     save.href = viewer.capture();
@@ -693,6 +729,7 @@ function render(job) {
     info.push(job.result.dimensions_mm.map((x) => x.toFixed(2)).join(' × ') + ' mm');
     if (job.result.fits === false) info.push('超出可用空间');
     if (job.result.floating) info.push(job.result.floating + ' 个部件悬空');
+    if (job.result.bake) info.push(job.result.bake.resolution / 1024 + 'K 贴图');
   }
   if (job.options.prompt) info.push(sourceName(job));
   if (job.options.reconstruction === 'colab') info.push('Colab 重建');
@@ -708,7 +745,11 @@ function render(job) {
   for (const b of $$('#tabs [data-file]')) {
     const file = b.dataset.file;
     b.hidden =
-      file === 'original.glb' ? !isFinish : isFinish && ['source.png', 'cutout.png'].includes(file);
+      file === 'basecolor.png'
+        ? !job.files.includes(file)
+        : file === 'original.glb'
+          ? !isFinish
+          : isFinish && ['source.png', 'cutout.png'].includes(file);
     b.disabled = !job.files.includes(file) || (noWebGL && file.endsWith('.glb'));
   }
   $('#compareVersion').hidden = !hasModel || !job.files.includes('original.glb');
@@ -721,6 +762,8 @@ function render(job) {
   const files = [
     'model.blend',
     'model.glb',
+    'textured.glb',
+    'basecolor.png',
     'model.3mf',
     'model.stl',
     'mesh-report.json',
@@ -757,14 +800,24 @@ function render(job) {
   if (activeFile !== preferred && (!pinned || !activeFile || !job.files.includes(activeFile)))
     display(preferred);
 }
+function generationInputs(job) {
+  if (job.options.mode !== 'finish') return job;
+  const records = new Map(historyJobs.map((j) => [j.id, j]));
+  const seen = new Set();
+  while (job?.options.mode === 'finish' && !seen.has(job.id)) {
+    seen.add(job.id);
+    job = records.get(job.parent);
+  }
+  return job && !seen.has(job.id) ? job : null;
+}
 function select(job, fill = true) {
   clearTimeout(pollTimer);
   current = job;
+  showTexture = true;
   pinned = false;
   compare = job.status === 'review';
   busyBeforeReview = false;
-  if (fill && job.options.mode !== 'finish') fillForm(job);
-  else if (fill && !activeFile) fillForm(null);
+  if (fill) fillForm(generationInputs(job));
   activeFile = null;
   history.replaceState(null, '', '#' + job.id);
   render(job);
@@ -834,6 +887,7 @@ function filterHistory() {
     if (mode === 'family') return origin === root(j.id);
     if (mode === 'open') return j.status !== 'done';
     if (mode === 'finish') return !!j.finish;
+    if (mode === 'texture') return j.files.includes('basecolor.png');
     if (mode === 'mesh') return j.files.includes('model.glb');
     if (mode === 'print') return j.files.includes('model.3mf');
     return true;
@@ -963,6 +1017,7 @@ $$('dialog').forEach(
 );
 async function start() {
   const jobs = await historyList();
+  historyJobs = jobs;
   const key = location.hash.slice(1);
   let chosen = jobs.find((j) => j.id === key);
   if (!chosen && /^\d{8}-\d{6}-[a-f0-9]{6}$/.test(key)) {
@@ -973,6 +1028,14 @@ async function start() {
     }
   }
   chosen ||= jobs[0];
+  // A bookmarked edit can refer to an input outside the most recent 60 jobs.
+  if (chosen && jobs.length >= 60 && !generationInputs(chosen)) {
+    try {
+      historyJobs = await historyList(true);
+    } catch {
+      toast('未能读取较早的生成参数，仍可查看当前模型。');
+    }
+  }
   const colabRequested = new URLSearchParams(location.search).get('provider') === 'colab';
   if (chosen) select(chosen);
   else {

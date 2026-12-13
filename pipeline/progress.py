@@ -66,6 +66,9 @@ def measure(stage, line):
                 total=total,
                 unit="批",
             )
+    if stage == "blender" and phase in ("unwrap", "bake", "texture"):
+        label = {"unwrap": "展开 UV", "bake": "烘焙顶点色", "texture": "打包基础色贴图"}[phase]
+        return activity(label, (1 + current / 4) / (total + 4))
     if stage == "blender" and phase in ("mesh", "export", "render"):
         label = {"mesh": "导出 GLB", "export": "布置场景并保存工程", "render": "准备 Cycles 渲染"}[
             phase

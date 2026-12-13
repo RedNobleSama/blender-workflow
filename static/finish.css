@@ -1182,3 +1182,68 @@
     gap: 3px;
   }
 }
+#textureLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+#textureLine label {
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  gap: 9px;
+}
+#textureLine .icon {
+  color: var(--cyan);
+}
+#textureSize {
+  background-color: #0b1424;
+  width: 161px;
+  height: 35px;
+  font-size: 13px;
+}
+#existingTexture {
+  color: var(--dim);
+  font-size: 12px;
+}
+@container (max-width:1000px) {
+  #tabs:has([data-file='basecolor.png']:not([hidden])) button {
+    padding-inline: 10px;
+  }
+}
+@container (max-width:750px) {
+  #tabs:has([data-file='basecolor.png']:not([hidden])) button {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+}
+@container (max-width:620px) {
+  #tabs:has([data-file='basecolor.png']:not([hidden])) button {
+    padding-inline: 7px;
+    font-size: 11px;
+    gap: 4px;
+  }
+  #tabs:has([data-file='basecolor.png']:not([hidden])) button:not(.active) .icon {
+    display: none;
+  }
+  #workspace .toolbar:has(#useTexture:not([hidden])) button {
+    padding-inline: 6px;
+  }
+}
+@container (max-width:425px) {
+  #workspace #tabs:has([data-file='basecolor.png']:not([hidden])) button {
+    padding-inline: 5px;
+  }
+  #tabs:has([data-file='basecolor.png']:not([hidden])) .icon {
+    display: none;
+  }
+}
+@container (max-width:350px) {
+  #workspace #tabs:has([data-file='basecolor.png']:not([hidden])) button {
+    padding-inline: 3px;
+  }
+  #workspace .toolbar:has(#useTexture:not([hidden])) button {
+    padding-inline: 4px;
+  }
+}

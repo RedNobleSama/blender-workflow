@@ -582,7 +582,7 @@ export function createViewer(host) {
     isWire = false;
     renderer.clear();
   }
-  async function load(url, pose = 'upright') {
+  async function load(url, pose = 'upright', preserveCamera = false) {
     const current = ++request;
     spin(false);
     const next = await readAsset(url);
@@ -596,7 +596,7 @@ export function createViewer(host) {
     asset.traverse((mesh) => {
       if (mesh.isMesh) meshes.push(styleMesh(mesh));
     });
-    reframe(pose, true);
+    reframe(pose, !preserveCamera);
     return meshes.reduce(
       (counts, { geometry }) => {
         counts.vertices += geometry.attributes.position.count;

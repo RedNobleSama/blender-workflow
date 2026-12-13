@@ -1,5 +1,5 @@
-import { createAudit } from './audit.js?v=5';
-import { createViewer } from './viewer.min.js?v=5';
+import { createAudit } from './audit.js?v=6';
+import { createViewer } from './viewer.min.js?v=6';
 
 const $ = (q) => document.querySelector(q);
 const all = (q) => Array.from(document.querySelectorAll(q));
@@ -100,6 +100,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
       keep: report.parts.filter((p) => retained.has(p.id)).map((p) => p.id),
       pose,
       ratio,
+      texture: Number($('#textureSize').value),
       wall: audit.wall(),
       axis: $('#fitAxis').value,
       mm: $('#sizeMm').valueAsNumber,
@@ -241,6 +242,7 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     $('#overhang').disabled = !riskSettings;
     if (!riskSettings) riskMode = false;
     const auditError = audit.sync(config, !error, ready);
+    $('#textureNote').hidden = !config.texture;
     const main = selected[0];
     const canReduce = main.triangles >= 100;
     if (!canReduce) ratio = 100;
@@ -333,6 +335,11 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     const actual = job.result?.dimensions_mm;
     $('#sizeMm').value = same ? saved.mm : actual ? Math.max(...actual) : 80;
     $('#fitAxis').value = same ? saved.axis : 'max';
+    const canBake = report.colors && !report.texture;
+    $('#textureLine').hidden = !report.colors && !report.texture;
+    $('#existingTexture').hidden = !report.texture;
+    $('#textureSize').hidden = !canBake;
+    $('#textureSize').value = canBake ? (same ? saved.texture || 0 : job.finish?.texture || 0) : 0;
     requestedPrint = same ? saved.package : true;
     riskMode = false;
     $('#riskNote').hidden = true;
@@ -447,7 +454,8 @@ export function createFinish({ request, select, fileURL, toast, makeLink }) {
     requestedPrint = $('#package').checked;
     update();
   };
-  for (const field of [$('#fitAxis'), $('#sizeMm'), ...bedInputs]) field.oninput = update;
+  for (const field of [$('#fitAxis'), $('#sizeMm'), $('#textureSize'), ...bedInputs])
+    field.oninput = update;
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (!report || posting) return;

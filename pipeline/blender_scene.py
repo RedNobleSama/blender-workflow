@@ -352,6 +352,12 @@ def main():
         export_animations=False,
         export_vertex_color="MATERIAL",
     )
+    if mode == "glb" and settings.get("texture"):
+        from pipeline import blender_texture
+
+        stats["bake"] = blender_texture.bake(obj, out, settings["texture"], samples)
+        stats["quality"]["uv"] = True
+        textured = True
     print(f"FORMA_EVENT export 2 {samples}", flush=True)
     studio(scene, studio_xyz, textured, scale)
     scene.render.engine = "CYCLES"

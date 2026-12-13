@@ -9,8 +9,8 @@
 <link rel="icon" href="/static/mark.svg">
 <link rel="stylesheet" href="/static/style.css?v=3">
 <link rel="stylesheet" href="/static/flow.css?v=3">
-<link rel="stylesheet" href="/static/finish.css?v=5">
-<script type="module" src="/static/app.js?v=5"></script>
+<link rel="stylesheet" href="/static/finish.css?v=6">
+<script type="module" src="/static/app.js?v=6"></script>
 </head>
 <body>
 <header>
@@ -135,6 +135,7 @@
           <button data-file="source.png">{{ icon("image") }}参考图</button>
           <button data-file="cutout.png">{{ icon("scan") }}抠图</button>
           <button id="compareVersion" aria-pressed="false" hidden>{{ icon("columns-2") }}对比</button>
+          <button data-file="basecolor.png" hidden>{{ icon("palette") }}基础色</button>
           <button data-file="preview.png">{{ icon("aperture") }}渲染图</button>
         </div>
         <div class="stageActions">
@@ -146,6 +147,7 @@
       <div id="tools" class="toolbar" hidden>
         <button id="spin" title="自动旋转  R" aria-label="自动旋转" aria-pressed="false">{{ icon("orbit") }}<span>旋转</span></button>
         <button id="wire" title="切换线框  W" aria-label="显示线框" aria-pressed="false">{{ icon("waypoints") }}<span>线框</span></button>
+        <button id="useTexture" class="active" hidden title="切换基础色贴图和顶点色" aria-label="显示基础色贴图" aria-pressed="true">{{ icon("paintbrush") }}<span>贴图</span></button>
         <button id="grid" class="active" title="显示地台和网格  G" aria-label="显示地台和网格" aria-pressed="true">{{ icon("grid-3x3") }}<span>地台</span></button>
         <span class="divider" aria-hidden="true"></span>
         <button id="focus" title="回到初始视角  0" aria-label="回到初始视角">{{ icon("focus") }}<span>复位</span></button>
@@ -291,7 +293,7 @@
   <div class="heading"><h2>生成记录</h2><span id="queueSummary"></span><button class="plain close" aria-label="关闭">{{ icon("x") }}</button></div>
   <div id="historyFilters">
     <label>{{ icon('search') }}<input type="search" id="historySearch" aria-label="搜索生成记录" placeholder="搜索名称、提示词或编号"></label>
-    <select id="historyMode" aria-label="筛选记录"><option value="all">全部记录</option><option value="open">未完成</option><option value="mesh">已有模型</option><option value="finish">修整版本</option><option value="print">打印文件</option><option value="family">同一来源</option></select>
+    <select id="historyMode" aria-label="筛选记录"><option value="all">全部记录</option><option value="open">未完成</option><option value="mesh">已有模型</option><option value="finish">修整版本</option><option value="texture">已有贴图</option><option value="print">打印文件</option><option value="family">同一来源</option></select>
   </div>
   <div id="jobs"></div>
 </dialog>
